@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
+  <defs>
+    <pattern id="bars" width="32" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
+      <rect width="14" height="10" fill="#1d1222"/>
+    </pattern>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r="3" fill="#b52121"/>
+    </pattern>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence baseFrequency=".64" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <rect width="800" height="1000" fill="#ff4524"/>
+  <path fill="url(#bars)" d="M0 0H800V266L0 804Z"/>
+  <circle cx="666" cy="741" r="294" fill="url(#dots)"/>
+  <path fill="#ff9daa" d="M0 609l73-31 8 7 64-25 19 6 105-41 22 5 75-26 47 4 198-71 54 5 23-12 112-25v129l-142 92-145 116-8 11-78 64-115 73-29 34-63 42-19 34H0Z"/>
+  <path fill="#ffdf43" d="M372 296L249 26l205 234 88-226-18 276 259-136-191 246 247-25-232 102 164 217-216-96 28 251-128-236-101 253 33-299L78 870l194-283-263 20 232-105L-9 346l269 18-137-229Z"/>
+  <g transform="translate(389 458) rotate(-18)">
+    <path fill="#231320" d="M-168-89 9-204 251-94 233 170 29 289-161 145Z"/>
+    <path fill="#fff4cd" d="M-211-138-8-237 196-141-6-39Z"/>
+    <path fill="#f8dfa7" d="M-213-125-12-27-19 204-216 93Z"/>
+    <path fill="#ef8251" d="M1-28 199-130 197 96-5 206Z"/>
+    <ellipse cx="-9" cy="-142" rx="42" ry="25" fill="#fc4321"/>
+    <g fill="#271423">
+      <g transform="matrix(1 .5 0 1 -113 36)">
+        <circle cx="-55" cy="-57" r="18"/><circle cx="55" cy="-57" r="18"/>
+        <circle r="18"/><circle cx="-55" cy="57" r="18"/><circle cx="55" cy="57" r="18"/>
+      </g>
+      <g transform="matrix(1 -.5 0 1 96 34)">
+        <circle cx="-52" cy="-53" r="20"/><circle r="20"/><circle cx="52" cy="53" r="20"/>
+      </g>
+    </g>
+  </g>
+  <path fill="#211221" d="M-20 908 360 846 83 932 712 801 319 951l493-60v114H-20Z"/>
+  <path filter="url(#grain)" opacity=".33" d="M0 0h800v1000H0z"/>
+</svg>

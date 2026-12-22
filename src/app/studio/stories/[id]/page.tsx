@@ -1,0 +1,282 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from "lucide-react";
+import {
+  addNode,
+  deleteNode,
+  moveNode,
+  publishNode,
+  unpublishNode,
+  updateNodeDetails,
+  updateWorkSettings,
+} from "@/app/actions";
+import { CoverUploader } from "@/components/cover-uploader";
+import { PageUploader } from "@/components/page-uploader";
+import { RichEditor } from "@/components/rich-editor";
+import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
+import { getCurrentProfile } from "@/lib/session";
+import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc } from "@/lib/story-formats";
+import { createClient } from "@/lib/supabase/server";
+import type { Work, WorkNode } from "@/lib/types";
+
+function NodeControls({ workId, node, first, last }: { workId: number; node: WorkNode; first: boolean; last: boolean }) {
+  return (
+    <div className="flex shrink-0 gap-1">
+      <form action={moveNode}>
+        <input type="hidden" name="work_id" value={workId} />
+        <input type="hidden" name="node_id" value={node.id} />
+        <input type="hidden" name="direction" value="up" />
+        <button className="icon-btn" type="submit" disabled={first} aria-label={`Move ${node.title} earlier`}><ArrowUp size={15} aria-hidden="true" /></button>
+      </form>
+      <form action={moveNode}>
+        <input type="hidden" name="work_id" value={workId} />
+        <input type="hidden" name="node_id" value={node.id} />
+        <input type="hidden" name="direction" value="down" />
+        <button className="icon-btn" type="submit" disabled={last} aria-label={`Move ${node.title} later`}><ArrowDown size={15} aria-hidden="true" /></button>
+      </form>
+    </div>
+  );
+}
+
+export default async function StudioStoryPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ node?: string }>;
+}) {
+  const { id } = await params;
+  const { node } = await searchParams;
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) redirect("/me");
+  const supabase = await createClient();
+  const { data: work } = await supabase.from("works").select("*").eq("id", Number(id)).maybeSingle();
+  if (!work || (work.author_id !== profile.id && !profile.is_admin)) redirect("/studio");
+  const story = work as Work;
+  const info = formatInfo(story.format);
+  const { data: nodes } = await supabase.from("work_nodes").select("*").eq("work_id", story.id).order("sort_order");
+  const all = (nodes ?? []) as WorkNode[];
+  const groups = groupByArc(all);
+  const episodes = groups.flatMap((group) => group.episodes);
+  const active = episodes.find((entry) => String(entry.node.id) === node) ?? episodes.at(-1);
+  const { data: draft } = active && !info.visual
+    ? await supabase.from("drafts").select("*").eq("node_id", active.node.id).eq("author_id", profile.id).maybeSingle()
+    : { data: null };
+  const cover = await signedMediaUrl(story.cover_path);
+  const pageUrls = active && info.visual ? await signedMediaUrls(active.node.pages ?? []) : [];
+  const publishedCount = episodes.filter((entry) => entry.node.status === "published").length;
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-10">
+      <header className="studio-banner lg:col-span-2">
+        <Link href="/studio" className="text-link">Back to Studio</Link>
+        <p className="eyebrow mt-3">{info.label} · {SERIES_STATUS[story.series_status]} · {publishedCount} of {episodes.length} published</p>
+        <h1 className="serif mt-2 text-4xl md:text-6xl">{story.title}</h1>
+        {story.status === "published" ? (
+          <Link href={`/stories/${story.slug}`} className="text-link">View public page <ExternalLink size={16} aria-hidden="true" /></Link>
+        ) : (
+          <p className="text-sm text-[var(--muted)]">Publish your first {info.episode.toLowerCase()} to make this series public.</p>
+        )}
+      </header>
+
+      <aside className="min-w-0 space-y-6">
+        <CoverUploader workId={story.id} title={story.title} initialUrl={cover} />
+
+        <details className="card px-4">
+          <summary className="min-h-11 py-3">Series details</summary>
+          <form action={updateWorkSettings} className="grid grid-cols-1 gap-4 border-t border-[var(--line)] py-4">
+            <input type="hidden" name="work_id" value={story.id} />
+            <label className="grid gap-2">
+              <span className="text-sm">Title</span>
+              <input className="input" name="title" defaultValue={story.title} />
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Synopsis</span>
+              <textarea className="input min-h-24" name="synopsis" defaultValue={story.synopsis ?? ""} />
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Format</span>
+              <select className="input" name="format" defaultValue={story.format}>
+                {FORMAT_KEYS.map((key) => <option key={key} value={key}>{STORY_FORMATS[key].label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Genres <span className="text-[var(--muted)]">(comma separated)</span></span>
+              <input className="input" name="genres" defaultValue={story.genres.join(", ")} placeholder="Fantasy, Comedy" />
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Series status</span>
+              <select className="input" name="series_status" defaultValue={story.series_status}>
+                {Object.entries(SERIES_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Page order</span>
+              <select className="input" name="reading_direction" defaultValue={story.reading_direction}>
+                <option value="ltr">Left to right</option>
+                <option value="rtl">Right to left (manga)</option>
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Visibility</span>
+              <select className="input" name="visibility" defaultValue={story.visibility}>
+                <option value="public">Public</option>
+                <option value="unlisted">Unlisted (link only)</option>
+                <option value="password">Password locked</option>
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">New password if locked</span>
+              <input className="input" type="password" name="password" autoComplete="new-password" />
+            </label>
+            <button className="btn" type="submit">Save details</button>
+          </form>
+        </details>
+
+        <section aria-labelledby="contents-heading">
+          <h2 id="contents-heading" className="eyebrow mb-3">Contents · in reading order</h2>
+          {all.length ? (
+            <ol className="studio-contents">
+              {groups.map((group) => (
+                <li key={group.arc?.id ?? "start"}>
+                  {group.arc ? (
+                    <div className="studio-arc">
+                      <span className="min-w-0 flex-1">
+                        <span className="eyebrow">Arc</span>
+                        <span className="serif block text-lg">{group.arc.title}</span>
+                      </span>
+                      <NodeControls workId={story.id} node={group.arc} first={all[0]?.id === group.arc.id} last={all.at(-1)?.id === group.arc.id} />
+                    </div>
+                  ) : null}
+                  <ol>
+                    {group.episodes.map((entry) => (
+                      <li key={entry.node.id} className="studio-episode" aria-current={active?.node.id === entry.node.id ? "page" : undefined}>
+                        <Link href={`/studio/stories/${story.id}?node=${entry.node.id}`} className="min-w-0 flex-1 py-2">
+                          <span className="block text-xs text-[var(--gold)]">
+                            {info.episode} {entry.number} · {entry.node.status === "published" ? "Published" : "Draft"}
+                          </span>
+                          <span className="block">{entry.node.title}</span>
+                        </Link>
+                        <NodeControls workId={story.id} node={entry.node} first={all[0]?.id === entry.node.id} last={all.at(-1)?.id === entry.node.id} />
+                      </li>
+                    ))}
+                  </ol>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-[var(--muted)]">Nothing here yet. Add your first {info.episode.toLowerCase()} below.</p>
+          )}
+        </section>
+
+        <form action={addNode} className="card grid gap-3 p-4">
+          <h2 className="serif text-xl">Add {info.episode.toLowerCase()}</h2>
+          <input type="hidden" name="work_id" value={story.id} />
+          <input type="hidden" name="kind" value={info.episode.toLowerCase()} />
+          <label className="grid gap-2">
+            <span className="text-sm">Title</span>
+            <input className="input" name="title" placeholder={`${info.episode} ${episodes.length + 1}`} />
+          </label>
+          <button className="btn" type="submit">Add {info.episode.toLowerCase()} {episodes.length + 1}</button>
+          <p className="text-xs text-[var(--muted)]">New entries go to the end, under the latest arc.</p>
+        </form>
+
+        <details className="card px-4">
+          <summary className="min-h-11 py-3">Start a new arc</summary>
+          <form action={addNode} className="grid gap-3 border-t border-[var(--line)] py-4">
+            <input type="hidden" name="work_id" value={story.id} />
+            <input type="hidden" name="kind" value="arc" />
+            <label className="grid gap-2">
+              <span className="text-sm">Arc name</span>
+              <input className="input" name="title" placeholder="Volume 2: The Long Night" required />
+            </label>
+            <button className="btn-ghost btn" type="submit">Add arc</button>
+          </form>
+        </details>
+      </aside>
+
+      <section className="min-w-0 space-y-5">
+        <h2 className="sr-only">Editor</h2>
+        {active ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="eyebrow">{info.episode} {active.number} · {active.node.status === "published" ? "Published" : "Draft"}</p>
+              <div className="flex flex-wrap gap-2">
+                {active.node.status === "published" ? (
+                  <>
+                    <Link className="pill" href={`/stories/${story.slug}/${active.node.id}`}>Read it</Link>
+                    <form action={unpublishNode}>
+                      <input type="hidden" name="work_id" value={story.id} />
+                      <input type="hidden" name="node_id" value={active.node.id} />
+                      <button className="pill" type="submit">Unpublish</button>
+                    </form>
+                  </>
+                ) : null}
+                <form action={deleteNode}>
+                  <input type="hidden" name="work_id" value={story.id} />
+                  <input type="hidden" name="node_id" value={active.node.id} />
+                  <button className="pill" type="submit"><Trash2 size={15} aria-hidden="true" /> Delete</button>
+                </form>
+              </div>
+            </div>
+
+            <form action={updateNodeDetails} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+              <input type="hidden" name="work_id" value={story.id} />
+              <input type="hidden" name="node_id" value={active.node.id} />
+              {info.visual ? (
+                <label className="grid gap-2 md:col-span-2">
+                  <span className="text-sm">{info.episode} title</span>
+                  <input className="input serif text-2xl" name="title" defaultValue={active.node.title} />
+                </label>
+              ) : null}
+              <label className="grid gap-2">
+                <span className="text-sm">Summary <span className="text-[var(--muted)]">(shown in the contents, optional)</span></span>
+                <input className="input" name="summary" defaultValue={active.node.summary ?? ""} />
+              </label>
+              <button className="pill" type="submit">Save details</button>
+            </form>
+
+            {info.visual ? (
+              <>
+                <PageUploader
+                  key={active.node.id}
+                  workId={story.id}
+                  nodeId={active.node.id}
+                  initialPages={(active.node.pages ?? []).map((path, index) => ({ path, url: pageUrls[index] }))}
+                />
+                {active.node.status !== "published" ? (
+                  <form action={publishNode} className="flex flex-wrap items-center justify-end gap-3">
+                    <input type="hidden" name="work_id" value={story.id} />
+                    <input type="hidden" name="node_id" value={active.node.id} />
+                    <input type="hidden" name="visibility" value={story.visibility} />
+                    {!active.node.pages?.length ? <span className="text-sm text-[var(--muted)]">Add pages before publishing.</span> : null}
+                    <button className="btn" type="submit" disabled={!active.node.pages?.length}>Publish {info.episode.toLowerCase()} {active.number}</button>
+                  </form>
+                ) : null}
+              </>
+            ) : (
+              <RichEditor
+                key={active.node.id}
+                workId={story.id}
+                nodeId={active.node.id}
+                visibility={story.visibility}
+                initialTitle={draft?.title || active.node.title}
+                initialBody={(draft?.body as Record<string, unknown>) || active.node.body}
+              />
+            )}
+          </>
+        ) : (
+          <div className="card grid gap-3 p-6 md:p-10">
+            <p className="eyebrow">{info.label}</p>
+            <h3 className="serif text-3xl">Add your first {info.episode.toLowerCase()}</h3>
+            <p className="text-[var(--muted)]">
+              {info.visual
+                ? "Each entry holds its pages. Upload them in order and readers scroll straight through."
+                : "Each entry opens a writing editor that saves as you type."}
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

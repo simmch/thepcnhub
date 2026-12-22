@@ -1,0 +1,19 @@
+[Unit]
+Description=PCN Hub
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/pcnhub
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+EnvironmentFile=/opt/pcnhub/.env
+ExecStart=/usr/bin/node /opt/pcnhub/server.js
+Restart=on-failure
+RestartSec=3
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

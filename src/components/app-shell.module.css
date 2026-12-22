@@ -1,0 +1,191 @@
+.shell {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--dock-height);
+}
+
+.skip {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 50;
+  padding: 1rem;
+  background: var(--ink);
+  color: var(--bg);
+  transform: translateY(-150%);
+}
+
+.skip:focus { transform: none; }
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+}
+
+.bar {
+  container-type: inline-size;
+  height: var(--header-height);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 0.85rem;
+  color: white;
+  font-size: 1.34rem;
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+}
+
+.brand img {
+  width: 4.25rem;
+  margin: -0.7rem;
+  mix-blend-mode: screen;
+}
+
+.nav, .account {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.35rem, 3vw, 3.375rem);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.nav a, .bell, .signIn, .footer a:last-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 0.6rem;
+  transition: color 200ms, background-color 200ms, border-color 200ms;
+}
+
+.nav a {
+  position: relative;
+  color: var(--muted);
+}
+
+.nav a[aria-current], .nav a:hover { color: var(--ink); }
+
+.nav a::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: var(--gold);
+  border-radius: 50%;
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  transform: scale(0);
+  transition: transform 230ms ease;
+}
+
+.nav a[aria-current]::before, .nav a:hover::before { transform: scale(1); }
+
+.account {
+  justify-content: flex-end;
+  justify-self: stretch;
+  min-width: 0;
+  gap: 0.35rem;
+}
+
+.signIn {
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  padding: 0.5rem 1.25rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.signIn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 10rem;
+}
+
+.bell { min-width: 44px; }
+.bell:hover, .footer a:last-child:hover { color: var(--gold); }
+.signIn:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+
+.main {
+  flex: 1;
+  padding-block: var(--page-space) clamp(4rem, 8vw, 8rem);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.dock { display: none; }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 1.75rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+@media (width < 64rem) {
+  .bar { grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem; }
+  .brand { font-size: min(1.15rem, 6vw); gap: min(0.7rem, 14px); }
+  .brand img { width: min(3.5rem, 68px); margin: max(-0.55rem, -10px); }
+  .signIn { padding: min(0.5rem, 12px) min(0.95rem, 16px); }
+  .nav { display: none; }
+  .dock {
+    display: flex;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    height: var(--dock-height);
+    padding: 0 max(env(safe-area-inset-right), 0.25rem) env(safe-area-inset-bottom) max(env(safe-area-inset-left), 0.25rem);
+    justify-content: center;
+    background: rgb(15 15 14 / 96%);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid var(--line);
+  }
+
+  .dock a {
+    display: flex;
+    flex: 1;
+    max-width: 9rem;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    color: var(--muted);
+    font-size: min(0.75rem, 3.9vw);
+    font-weight: 500;
+  }
+
+  .dock a[aria-current] { color: var(--gold); }
+}
+
+@container (width < 16em) {
+  .brand span { display: none; }
+}
+
+@media (width < 38rem) {
+  .footer { flex-wrap: wrap; }
+  .footer > span { order: 1; flex-basis: 100%; }
+}
+
+@media (width < 23rem) {
+  .account { gap: 0; }
+  .signIn { padding-inline: 0.7rem; }
+}
+
+@media (max-height: 30rem) {
+  .header { position: relative; }
+}

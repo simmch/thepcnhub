@@ -1,0 +1,232 @@
+.show, .ballot {
+  container-type: inline-size;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: clamp(14rem, 48svh, 36rem);
+  background-image: radial-gradient(ellipse at top, color-mix(in srgb, var(--gold) 14%, transparent), transparent 65%);
+}
+
+.controls,
+.saveBar {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  padding-block: 0.75rem;
+}
+
+.controls {
+  padding-top: 0;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.actions button {
+  min-width: 0;
+  padding: 0.55rem 0.35rem;
+  font-size: 0.875rem;
+  white-space: normal;
+}
+
+.saveBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+@media (min-width: 40rem) {
+  .actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr minmax(34rem, 60%);
+    gap: 2rem;
+    padding-top: 0.75rem;
+  }
+}
+
+/* Keep controls in normal flow on short screens where they would cover the slide. */
+@media (min-height: 38rem) {
+  @container (width >= 16em) {
+    .topSave {
+      display: none;
+    }
+
+    .controls,
+    .saveBar {
+      position: sticky;
+      z-index: 20;
+      bottom: var(--dock-height);
+    }
+
+    .saveBar p {
+      max-height: 6rem;
+      overflow-y: auto;
+    }
+
+    .ballot section :is(button, input, select, textarea) {
+      scroll-margin-bottom: 8rem;
+    }
+
+    .stage button {
+      scroll-margin-bottom: 11rem;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage :global(.award-reveal) {
+    animation: none;
+  }
+}
+.stage:has(:global(.award-object)) {grid-template-columns: minmax(0,1.35fr) minmax(0,1fr);background:radial-gradient(ellipse at 78% 55%,#321c12,transparent 55%),#0b0909;}
+.stage :global(.award-object) {grid-column:2;grid-row:1;}
+@media(width<48rem){
+ .stage:has(:global(.award-object)){grid-template-columns: minmax(0,1fr);}
+ .stage {position:relative}
+ .stage :global(.award-object){grid-column:1;grid-row:auto;position:static;width:69%;max-width:none;margin:0 auto .5rem;}
+ .stage :global(.award-object) button {top:.5rem;right:.5rem;bottom:auto;z-index:2;background:#07080c}
+ .stage[data-slide="award"] :global(.award-reveal){margin-top:.75rem}
+ .stage[data-slide="award"] :global(.award-reveal) p{margin-top:.25rem}
+ .stage[data-slide="award"] > div:last-child > p:nth-of-type(2){color:#e2ddd8;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+ .stage[data-slide="intro"] h1{margin-top:.4rem}
+ .stage[data-slide="intro"] h1 + p{margin-top:.5rem}
+}
+@media (width < 64rem) {
+  .demoShow {
+    --demo-controls: 7.25rem;
+    padding-bottom: calc(var(--demo-controls) + 1rem);
+  }
+
+  :global(html):has(.demoShow) {
+    scroll-padding-bottom: calc(7.25rem + var(--dock-height) + 1rem);
+  }
+
+  .demoShow .stage[data-slide="winners"] {
+    padding-bottom: 1.5rem;
+  }
+
+  :global(main):has(.demoShow) {
+    padding-block: 0.75rem 0;
+  }
+
+  :global(main):has(.demoShow) ~ :global(footer) {
+    display: none;
+  }
+
+  .demoNote {
+    display: none;
+  }
+
+  .demoShow .controls {
+    position: fixed;
+    z-index: 22;
+    right: 0;
+    bottom: var(--dock-height);
+    left: 0;
+    box-sizing: border-box;
+    height: var(--demo-controls);
+    padding: 0.4rem var(--gutter) 0.5rem;
+    border-top: 1px solid var(--line);
+    background: #07080c;
+  }
+
+  .demoShow .actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .demoShow .actions button {
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 0.4rem 0.25rem;
+    font-size: 0.78rem;
+  }
+
+  .demoShow .stage {
+    min-height: max(12rem, calc(100svh - var(--dock-height) - var(--demo-controls) - 7.25rem));
+  }
+}
+
+
+@media(height<30rem) {
+ .stage :global(.award-reveal) p {font-size:1rem;line-height:1.25;margin-top:.4rem}
+ .stage :global(.award-reveal) p:nth-child(2) {font-size:1.65rem}
+}
+
+.band {
+  position: relative;
+  height: 5.5rem;
+  margin: -1.25rem -1.25rem 1.25rem;
+  overflow: hidden;
+  border-bottom: 1px solid #ffbe6a55;
+  background:
+    url(/images/awards-poster.webp) center / auto 140% no-repeat,
+    radial-gradient(ellipse 30% 90% at 50% 50%, #ffb85a66, transparent 70%),
+    radial-gradient(ellipse 50% 120% at 15% 0%, #ff8a3a33, transparent 70%),
+    radial-gradient(ellipse 50% 120% at 85% 0%, #ffd27a2e, transparent 70%),
+    #0b0909;
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+@media (min-width: 48rem) {
+  .band { height: 8rem; margin: -2.5rem -2.5rem 2rem; }
+}
+
+.demoTag { display: none; color: var(--gold); }
+.backShort { display: none; }
+
+@media (width < 64rem) {
+  .demoTag { display: inline; }
+  .demoShow .backLong { display: none; }
+  .demoShow .backShort { display: inline; }
+}
+
+@media (width < 48rem) {
+  .stage[data-slide="wrap"] :global(.award-object) { width: 36%; margin-bottom: 0; }
+  .stage[data-slide="wrap"] h1 { margin-block: .25rem .5rem; }
+  .stage[data-slide="award"] > div:last-child > p:nth-of-type(2) { -webkit-line-clamp: 2; }
+  .stage[data-slide="award"] :global(.award-reveal) { margin-top: .5rem; }
+  .stage[data-slide="award"] :global(.award-reveal) p:nth-child(2) { font-size: 1.5rem; line-height: 1.15; }
+}
+
+@media (width < 48rem) {
+  .stage[data-slide="award"] :global(.award-object) { width: 69%; margin: 0 auto; }
+  .stage[data-slide="award"] > div:last-child {
+    position: relative;
+    z-index: 1;
+    margin: 0 -0.5rem;
+    padding: 0.6rem 0.75rem 0.75rem;
+    border-radius: 0.75rem;
+    background: #07080cdb;
+  }
+  .stage[data-slide="award"] > div:last-child h1 { margin-top: 0.35rem; }
+}
+
+@media (width < 48rem) and (height >= 46rem) {
+  .stage[data-slide="wrap"] :global(.award-object) { width: 60%; }
+}
+
+@media (width < 48rem) and (height < 46rem) {
+  .stage[data-slide="award"] > div:last-child { margin-top: -5.5rem; }
+  .stage[data-slide="award"]:has(:global(.award-reveal)) > div:last-child > p:nth-of-type(2) { display: none; }
+}
+
+@media (width >= 48rem) {
+  .stage :global(.award-object) button { top: 100%; right: 0; bottom: auto; margin-top: .5rem; }
+  .stage :global(.award-object) { max-width: 20rem; justify-self: center; margin-bottom: 3rem; }
+  .stage[data-slide="wrap"] :global(.award-object) { max-width: 17rem; }
+}
