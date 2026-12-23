@@ -2,7 +2,7 @@
 
 PCN Hub is the Party Chat Network archive and awards site. Members publish stories and art, readers rate and comment, and the guild votes in the **2026 PCN Awards**.
 
-Live site: [http://184.196.51.205](http://184.196.51.205)
+Live site: [http://thepcnhub.com](http://thepcnhub.com)
 
 A custom domain, `thepcnhub.com`, is planned and is not attached yet.
 
