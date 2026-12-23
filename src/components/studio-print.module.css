@@ -1,0 +1,73 @@
+.impression {
+  --night: #0e1b57;
+  --dusk: #174fff;
+  --light: #83dbff;
+  --sun: #ff884d;
+  position: relative;
+  height: 100%;
+  width: 100%;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+.impression[data-station=oneshot] {
+  --night: #3b102e;
+  --dusk: #ed493b;
+  --light: #feab66;
+  --sun: #ffdb69;
+}
+.impression[data-station=art] {
+  --night: #390f65;
+  --dusk: #7843ef;
+  --light: #f5b2ff;
+  --sun: #ffab82;
+}
+.impression[data-station=work] {
+  --night: #09334d;
+  --dusk: #05898a;
+  --light: #93fadf;
+  --sun: #f3d074;
+}
+
+.print {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.sheet, .front, .beacon, .paint, .flare {
+  transform-origin: 330px 360px;
+  transition: transform .43s cubic-bezier(.18,.76,.22,1), opacity .26s;
+}
+.print stop { transition: stop-color .34s; }
+.print path { transition: fill .34s; }
+.sheet:nth-of-type(1) { --i: 3; }
+.sheet:nth-of-type(2) { --i: 2; }
+.sheet:nth-of-type(3) { --i: 1; }
+.sheet {
+  transform: translateX(calc(-7px * var(--i))) rotate(calc(-5deg * var(--i)));
+  transition-delay: calc(32ms * var(--i));
+}
+.front { transform: rotate(5deg); }
+.beacon { transform-origin: 367px 283px; }
+.flare, .paint { opacity: 0; transform: translate(120px,-115px); }
+.paint { transform: translate(-160px,170px); }
+[data-station=oneshot] .flare,
+[data-station=art] .paint { opacity: 1; transform: none; }
+
+[data-station=oneshot] .beacon { transform: scale(.54); }
+[data-station=oneshot] .sheet { transform: rotate(-5deg); }
+[data-station=oneshot] .front { transform: rotate(-5deg); }
+[data-station=art] .sheet { transform: rotate(calc(5deg * var(--i))); }
+[data-station=art] .front { transform: rotate(-4deg); }
+[data-station=art] .beacon { transform: translate(-54px,-20px) scale(1.27); }
+[data-station=work] .sheet { transform: translate(calc(-24px * var(--i)),calc(18px * var(--i))); }
+[data-station=work] .front { transform: translate(34px,-38px); }
+[data-station=work] .beacon { transform: translate(48px,20px) scale(.74); }
+[data-folded=true] .sheet { transform: translateX(calc(-11px * var(--i))); }
+[data-folded=true] .front { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet { transition-delay: 0s; }
+}

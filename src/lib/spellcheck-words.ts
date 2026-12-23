@@ -4,7 +4,16 @@ export type SpellingIssue = {
   count: number;
 };
 
-const WORD = /[A-Za-z]+(?:'[A-Za-z]+)?/g;
+const APOSTROPHE = /[\u2018\u2019\u02BC\u2032]/g;
+const WORD = /[A-Za-z]+(?:['\u2018\u2019\u02BC\u2032][A-Za-z]+)*/g;
+
+export function foldApostrophes(value: string) {
+  return value.replace(APOSTROPHE, "'");
+}
+
+export function spellingKey(word: string) {
+  return foldApostrophes(word).toLowerCase();
+}
 
 export function extractWords(text: string) {
   return text.match(WORD) ?? [];
@@ -18,12 +27,14 @@ export function shouldSkipWord(word: string) {
 
 export function highlightSpelling(text: string, words: Set<string>) {
   if (!text) return "";
-  return text.replace(WORD, (word) => (words.has(word.toLowerCase()) ? `[[${word}]]` : word));
+  const keys = new Set([...words].map((word) => spellingKey(word)));
+  return text.replace(WORD, (word) => (keys.has(spellingKey(word)) ? `[[${word}]]` : word));
 }
 
 export function replaceWholeWord(text: string, from: string, to: string) {
-  const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`\\b${escaped}\\b`, "gi"), (match) => {
+  const foldedFrom = foldApostrophes(from);
+  const escaped = foldedFrom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "['\u2018\u2019\u02BC\u2032]");
+  return text.replace(new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`, "gi"), (match) => {
     if (match === match.toUpperCase()) return to.toUpperCase();
     if (match[0] === match[0]?.toUpperCase()) return to.charAt(0).toUpperCase() + to.slice(1);
     return to;
@@ -38,7 +49,7 @@ export function replaceWholeWordInHtml(html: string, from: string, to: string) {
 }
 
 export function looksLikeName(word: string) {
-  return /^[A-Z][a-z]+(?:'[A-Za-z]+)?$/.test(word);
+  return /^[A-Z][a-z]+(?:'[A-Za-z]+)*$/.test(foldApostrophes(word));
 }
 
 export function editDistance(left: string, right: string) {

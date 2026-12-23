@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { highlightSpelling, type SpellingIssue } from "@/lib/spellcheck-words";
+import { useEffect, useRef, useState } from "react";
+import { highlightSpelling, spellingKey, type SpellingIssue } from "@/lib/spellcheck-words";
 
 type Props = {
   title: string;
@@ -14,24 +14,45 @@ type Props = {
 };
 
 export function SpellReview({ title, body, issues, busy, onReplace, onClose, onPublish }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [ignored, setIgnored] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
-  const remaining = issues.filter((issue) => !ignored.includes(issue.word.toLowerCase()));
+  const remaining = issues.filter((issue) => !ignored.includes(spellingKey(issue.word)));
   const current = remaining[Math.min(index, Math.max(remaining.length - 1, 0))];
-  const flagged = new Set(remaining.map((issue) => issue.word.toLowerCase()));
+  const flagged = new Set(remaining.map((issue) => spellingKey(issue.word)));
   const markedTitle = highlightSpelling(title, flagged);
   const markedBody = highlightSpelling(body, flagged);
 
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    modal?.querySelector("h2")?.focus({ preventScroll: true });
+    return () => modal?.close();
+  }, []);
+
+  function dismiss() {
+    if (busy) return;
+    dialog.current?.close();
+    onClose();
+  }
+
   function ignore(word: string) {
-    setIgnored((currentIgnored) => [...currentIgnored, word.toLowerCase()]);
+    setIgnored((currentIgnored) => [...currentIgnored, spellingKey(word)]);
     setIndex(0);
   }
 
   return (
-    <div className="spell-review" role="dialog" aria-modal="true" aria-labelledby="spell-review-title">
-      <div className="spell-review-panel card">
+    <dialog
+      ref={dialog}
+      className="spell-review-panel card"
+      aria-labelledby="spell-review-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+    >
         <p className="eyebrow">Before you publish</p>
-        <h2 id="spell-review-title" className="serif mt-2 text-3xl">Look over the wording</h2>
+        <h2 id="spell-review-title" tabIndex={-1} className="serif mt-2 text-3xl">Look over the wording</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
           {remaining.length
             ? `${remaining.length} possible spelling ${remaining.length === 1 ? "issue" : "issues"} found. Fix them, ignore them, or publish anyway.`
@@ -78,14 +99,13 @@ export function SpellReview({ title, body, issues, busy, onReplace, onClose, onP
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-          <button type="button" className="pill" onClick={onClose} disabled={busy}>Back to editing</button>
+          <button type="button" className="pill" onClick={dismiss} disabled={busy}>Back to editing</button>
           <button type="button" className="btn" onClick={onPublish} disabled={busy}>
             {busy ? "Publishing…" : remaining.length ? "Publish anyway" : "Publish"}
           </button>
         </div>
         {busy ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">Publishing… this can take a moment.</p> : null}
-      </div>
-    </div>
+    </dialog>
   );
 }
 

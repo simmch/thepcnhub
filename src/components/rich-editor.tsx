@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./studio-writer.module.css";
 import { TitlePrint } from "@/components/title-print";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -19,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { checkSpelling, publishNode, saveDraft } from "@/app/actions";
 import { SpellReview } from "@/components/spell-review";
-import { replaceWholeWord, replaceWholeWordInHtml, type SpellingIssue } from "@/lib/spellcheck-words";
+import { replaceWholeWord, replaceWholeWordInHtml, spellingKey, type SpellingIssue } from "@/lib/spellcheck-words";
 
 const localKey = "pcn:studio:trial:1";
 const sample = {
@@ -99,7 +100,7 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
       Image,
       Link.configure({ openOnClick: false }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
-      Placeholder.configure({ placeholder: "Write the chapter. It saves as you go." }),
+      Placeholder.configure({ placeholder: "Start writing. Your draft saves as you go." }),
     ],
     content: initialBody && Object.keys(initialBody).length ? initialBody : "<p></p>",
     editorProps: {
@@ -193,7 +194,7 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
     const html = editor.getHTML();
     editor.commands.setContent(replaceWholeWordInHtml(html, from, to));
     dirty.current = true;
-    setIssues((current) => current.filter((issue) => issue.word.toLowerCase() !== from.toLowerCase()));
+    setIssues((current) => current.filter((issue) => spellingKey(issue.word) !== spellingKey(from)));
   }
 
   async function beginPublishReview() {
@@ -244,9 +245,9 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
   ] as const;
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className={`${styles.writing} space-y-4`}>
       <div className="draft-tools flex flex-wrap items-center gap-2">
-        <span className="mr-auto text-sm text-muted tabular-nums">{words} words · {Math.max(1,Math.ceil(words/220))} min read</span>
+        <span className="mr-auto text-sm text-muted tabular-nums">{words} {words === 1 ? "word" : "words"} · {Math.max(1,Math.ceil(words/220))} min read</span>
         <button type="button" className="pill" onClick={download}>Download .txt</button>
         <button type="button" className="pill" onClick={()=>{window.getSelection()?.removeAllRanges();editor.setEditable(preview,false); read(!preview)}}>{preview?"Edit":"Preview"}</button>
         <button type="button" className="pill pill-active" onClick={persist}>Save</button>
@@ -328,7 +329,10 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
           body={reviewBody}
           issues={issues}
           onReplace={replaceInDraft}
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            setReviewing(false);
+            publishForm.current?.querySelector("button")?.focus();
+          }}
           busy={publishing}
           onPublish={() => {
             void (async () => {
