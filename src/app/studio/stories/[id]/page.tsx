@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink } from "lucide-react";
 import {
   addNode,
   deleteNode,
@@ -15,6 +15,8 @@ import { CoverUploader } from "@/components/cover-uploader";
 import { PageUploader } from "@/components/page-uploader";
 import { VisualPublishForm } from "@/components/publish-story";
 import { RichEditor } from "@/components/rich-editor";
+import { StudioPrint } from "@/components/studio-print";
+import styles from "@/components/studio-writer.module.css";
 import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
 import { getCurrentProfile } from "@/lib/session";
 import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc, isOneshot } from "@/lib/story-formats";
@@ -70,12 +72,16 @@ export default async function StudioStoryPage({
   const publishedCount = episodes.filter((entry) => entry.node.status === "published").length;
 
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-10">
-      <header className="studio-banner lg:col-span-2">
-        <Link href="/studio" className="text-link">Back to Studio</Link>
+    <div className={styles.desk} data-blank={!active} data-format={oneshot ? "oneshot" : "series"}>
+      <header className={styles.head}>
+        <div>
+        <nav className={styles.nav} aria-label="Story">
+          <Link href="/studio#work" className="text-link"><ArrowLeft size={16} aria-hidden="true" /> Studio</Link>
+          <a className="text-link" href="#settings">{oneshot ? "Cover & details" : "Contents & details"}</a>
+        </nav>
         <p className="eyebrow mt-3">{oneshot ? `One-shot · ${info.label}` : `${info.label} · ${SERIES_STATUS[story.series_status]}`} · {oneshot ? (story.status === "published" ? "Published" : "Draft") : `${publishedCount} of ${episodes.length} published`}</p>
-        <h1 className="serif mt-2 text-4xl md:text-6xl">{story.title}</h1>
-        {published === "1" ? (
+        <h1>{story.title}</h1>
+        {published === "1" && active?.node.status === "published" ? (
           <div className="publish-confirm mt-4" role="status">
             <p className="serif text-2xl">Published</p>
             <p className="mt-1 text-sm text-[var(--muted)]">This {oneshot ? "one-shot" : info.episode.toLowerCase()} is live.</p>
@@ -86,73 +92,107 @@ export default async function StudioStoryPage({
         ) : (
           <p className="text-sm text-[var(--muted)]">{oneshot ? "Publish this one-shot to make it public." : `Publish your first ${info.episode.toLowerCase()} to make this series public.`}</p>
         )}
-        <div className="mt-4">
-          <ConfirmDelete
-            action={deleteWork}
-            fields={{ work_id: story.id }}
-            confirmText={`Delete “${story.title}”? This removes the whole ${oneshot ? "one-shot" : "story"} and cannot be undone.`}
-            label={oneshot ? "Delete one-shot" : "Delete story"}
-            itemName={story.title}
-          />
         </div>
+        <div className={styles.print}><StudioPrint station={oneshot ? "oneshot" : "series"} folded /></div>
       </header>
 
-      <aside className="min-w-0 space-y-6">
-        <CoverUploader workId={story.id} title={story.title} initialUrl={cover} />
+      <section className={styles.editor} aria-label="Editor">
+        <h2 className="sr-only">Editor</h2>
+        {active ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="eyebrow">{oneshot ? "One-shot" : `${info.episode} ${active.number}`} · {active.node.status === "published" ? "Published" : "Draft"}</p>
+              <div className="flex flex-wrap gap-2">
+                {active.node.status === "published" ? (
+                  <>
+                    <Link className="pill" href={`/stories/${story.slug}/${active.node.id}`}>Read it</Link>
+                    <form action={unpublishNode}>
+                      <input type="hidden" name="work_id" value={story.id} />
+                      <input type="hidden" name="node_id" value={active.node.id} />
+                      <button className="pill" type="submit">Unpublish</button>
+                    </form>
+                  </>
+                ) : null}
+                {oneshot ? null : (
+                <ConfirmDelete
+                  action={deleteNode}
+                  fields={{ work_id: story.id, node_id: active.node.id }}
+                  confirmText={`Delete “${active.node.title}” and its draft? This cannot be undone.`}
+                  label={`Delete ${info.episode.toLowerCase()}`}
+                  itemName={active.node.title}
+                />
+                )}
+              </div>
+            </div>
 
-        <details className="card px-4">
-          <summary className="min-h-11 py-3">{oneshot ? "One-shot details" : "Series details"}</summary>
-          <form action={updateWorkSettings} className="grid grid-cols-1 gap-4 border-t border-[var(--line)] py-4">
-            <input type="hidden" name="work_id" value={story.id} />
-            <label className="grid gap-2">
-              <span className="text-sm">Title</span>
-              <input className="input" name="title" defaultValue={story.title} />
-            </label>
-            <label className="grid gap-2">
-              <span className="text-sm">Synopsis</span>
-              <textarea className="input min-h-24" name="synopsis" defaultValue={story.synopsis ?? ""} />
-            </label>
-            <label className="grid gap-2">
-              <span className="text-sm">Format</span>
-              <select className="input" name="format" defaultValue={story.format}>
-                {FORMAT_KEYS.map((key) => <option key={key} value={key}>{STORY_FORMATS[key].label}</option>)}
-              </select>
-            </label>
-            <label className="grid gap-2">
-              <span className="text-sm">Genres <span className="text-[var(--muted)]">(comma separated)</span></span>
-              <input className="input" name="genres" defaultValue={story.genres.join(", ")} placeholder="Fantasy, Comedy" />
-            </label>
-            {oneshot ? <input type="hidden" name="series_status" value="completed" /> : (
-            <label className="grid gap-2">
-              <span className="text-sm">Series status</span>
-              <select className="input" name="series_status" defaultValue={story.series_status}>
-                {Object.entries(SERIES_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
+            <details className={styles.summary} key={active.node.id} open={info.visual}>
+              <summary>{info.visual ? "Title and summary" : "Summary"}</summary>
+              <form action={updateNodeDetails} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+              <input type="hidden" name="work_id" value={story.id} />
+              <input type="hidden" name="node_id" value={active.node.id} />
+              {info.visual ? (
+                <label className="grid gap-2 md:col-span-2">
+                  <span className="text-sm">{info.episode} title</span>
+                  <input className="input serif text-2xl" name="title" defaultValue={active.node.title} />
+                </label>
+              ) : null}
+              <label className="grid gap-2">
+                <span className="text-sm">Summary <span className="text-[var(--muted)]">(shown in the contents, optional)</span></span>
+                <input className="input" name="summary" defaultValue={active.node.summary ?? ""} />
+              </label>
+              <button className="pill" type="submit">Save details</button>
+              </form>
+            </details>
+
+            {info.visual ? (
+              <>
+                <PageUploader
+                  key={active.node.id}
+                  workId={story.id}
+                  nodeId={active.node.id}
+                  initialPages={(active.node.pages ?? []).map((path, index) => ({ path, url: pageUrls[index] }))}
+                />
+                {active.node.status !== "published" ? (
+                  <VisualPublishForm
+                    key={active.node.id}
+                    workId={story.id}
+                    nodeId={active.node.id}
+                    visibility={story.visibility}
+                    title={active.node.title}
+                    summary={active.node.summary ?? ""}
+                    disabled={!active.node.pages?.length}
+                    label={oneshot ? "Publish one-shot" : `Publish ${info.episode.toLowerCase()} ${active.number}`}
+                  />
+                ) : published === "1" ? null : (
+                  <p className="text-sm text-[var(--muted)]">This {oneshot ? "one-shot" : info.episode.toLowerCase()} is published.</p>
+                )}
+              </>
+            ) : (
+              <RichEditor
+                key={active.node.id}
+                workId={story.id}
+                nodeId={active.node.id}
+                visibility={story.visibility}
+                initialTitle={draft?.title || active.node.title}
+                initialBody={(draft?.body as Record<string, unknown>) || active.node.body}
+                justPublished={published === "1"}
+                publicHref={`/stories/${story.slug}/${active.node.id}`}
+              />
             )}
-            <label className="grid gap-2">
-              <span className="text-sm">Page order</span>
-              <select className="input" name="reading_direction" defaultValue={story.reading_direction}>
-                <option value="ltr">Left to right</option>
-                <option value="rtl">Right to left (manga)</option>
-              </select>
-            </label>
-            <label className="grid gap-2">
-              <span className="text-sm">Visibility</span>
-              <select className="input" name="visibility" defaultValue={story.visibility}>
-                <option value="public">Public</option>
-                <option value="unlisted">Unlisted (link only)</option>
-                <option value="password">Password locked</option>
-              </select>
-            </label>
-            <label className="grid gap-2">
-              <span className="text-sm">New password if locked</span>
-              <input className="input" type="password" name="password" autoComplete="new-password" />
-            </label>
-            <button className="btn" type="submit">Save details</button>
-          </form>
-        </details>
-
+          </>
+        ) : (
+          <div className="card grid gap-3 p-6 md:p-10">
+            <p className="eyebrow">{info.label}</p>
+            <h3 className="serif text-3xl">{oneshot ? "This one-shot is missing its page" : `Add your first ${info.episode.toLowerCase()}`}</h3>
+            <p className="text-[var(--muted)]">
+              {info.visual
+                ? "Each entry holds its pages. Upload them in order and readers scroll straight through."
+                : "Each entry opens a writing editor that saves as you type."}
+            </p>
+          </div>
+        )}
+      </section>
+      <aside id="settings" className={styles.settings} aria-label="Story settings" tabIndex={-1}>
         {oneshot ? null : (
         <section aria-labelledby="contents-heading">
           <h2 id="contents-heading" className="eyebrow mb-3">Contents · in reading order</h2>
@@ -219,98 +259,72 @@ export default async function StudioStoryPage({
           </form>
         </details>
         )}
+        <CoverUploader workId={story.id} title={story.title} initialUrl={cover} />
+
+        <details className="card px-4">
+          <summary className="min-h-11 py-3">{oneshot ? "One-shot details" : "Series details"}</summary>
+          <form action={updateWorkSettings} className="grid grid-cols-1 gap-4 border-t border-[var(--line)] py-4">
+            <input type="hidden" name="work_id" value={story.id} />
+            <label className="grid gap-2">
+              <span className="text-sm">Title</span>
+              <input className="input" name="title" defaultValue={story.title} />
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Synopsis</span>
+              <textarea className="input min-h-24" name="synopsis" defaultValue={story.synopsis ?? ""} />
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Format</span>
+              <select className="input" name="format" defaultValue={story.format}>
+                {FORMAT_KEYS.map((key) => <option key={key} value={key}>{STORY_FORMATS[key].label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Genres <span className="text-[var(--muted)]">(comma separated)</span></span>
+              <input className="input" name="genres" defaultValue={story.genres.join(", ")} placeholder="Fantasy, Comedy" />
+            </label>
+            {oneshot ? <input type="hidden" name="series_status" value="completed" /> : (
+            <label className="grid gap-2">
+              <span className="text-sm">Series status</span>
+              <select className="input" name="series_status" defaultValue={story.series_status}>
+                {Object.entries(SERIES_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            )}
+            <label className="grid gap-2">
+              <span className="text-sm">Page order</span>
+              <select className="input" name="reading_direction" defaultValue={story.reading_direction}>
+                <option value="ltr">Left to right</option>
+                <option value="rtl">Right to left (manga)</option>
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">Visibility</span>
+              <select className="input" name="visibility" defaultValue={story.visibility}>
+                <option value="public">Public</option>
+                <option value="unlisted">Unlisted (link only)</option>
+                <option value="password">Password locked</option>
+              </select>
+            </label>
+            <label className="grid gap-2">
+              <span className="text-sm">New password if locked</span>
+              <input className="input" type="password" name="password" autoComplete="new-password" />
+            </label>
+            <button className="btn" type="submit">Save details</button>
+          </form>
+        </details>
+
+        <div className="mt-4">
+          <ConfirmDelete
+            action={deleteWork}
+            fields={{ work_id: story.id }}
+            confirmText={`Delete “${story.title}”? This removes the whole ${oneshot ? "one-shot" : "story"} and cannot be undone.`}
+            label={oneshot ? "Delete one-shot" : "Delete story"}
+            itemName={story.title}
+          />
+        </div>
       </aside>
 
-      <section className="min-w-0 space-y-5">
-        <h2 className="sr-only">Editor</h2>
-        {active ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="eyebrow">{oneshot ? "One-shot" : `${info.episode} ${active.number}`} · {active.node.status === "published" ? "Published" : "Draft"}</p>
-              <div className="flex flex-wrap gap-2">
-                {active.node.status === "published" ? (
-                  <>
-                    <Link className="pill" href={`/stories/${story.slug}/${active.node.id}`}>Read it</Link>
-                    <form action={unpublishNode}>
-                      <input type="hidden" name="work_id" value={story.id} />
-                      <input type="hidden" name="node_id" value={active.node.id} />
-                      <button className="pill" type="submit">Unpublish</button>
-                    </form>
-                  </>
-                ) : null}
-                {oneshot ? null : (
-                <form action={deleteNode}>
-                  <input type="hidden" name="work_id" value={story.id} />
-                  <input type="hidden" name="node_id" value={active.node.id} />
-                  <button className="pill" type="submit"><Trash2 size={15} aria-hidden="true" /> Delete {info.episode.toLowerCase()}</button>
-                </form>
-                )}
-              </div>
-            </div>
-
-            <form action={updateNodeDetails} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-              <input type="hidden" name="work_id" value={story.id} />
-              <input type="hidden" name="node_id" value={active.node.id} />
-              {info.visual ? (
-                <label className="grid gap-2 md:col-span-2">
-                  <span className="text-sm">{info.episode} title</span>
-                  <input className="input serif text-2xl" name="title" defaultValue={active.node.title} />
-                </label>
-              ) : null}
-              <label className="grid gap-2">
-                <span className="text-sm">Summary <span className="text-[var(--muted)]">(shown in the contents, optional)</span></span>
-                <input className="input" name="summary" defaultValue={active.node.summary ?? ""} />
-              </label>
-              <button className="pill" type="submit">Save details</button>
-            </form>
-
-            {info.visual ? (
-              <>
-                <PageUploader
-                  key={active.node.id}
-                  workId={story.id}
-                  nodeId={active.node.id}
-                  initialPages={(active.node.pages ?? []).map((path, index) => ({ path, url: pageUrls[index] }))}
-                />
-                {active.node.status !== "published" ? (
-                  <VisualPublishForm
-                    workId={story.id}
-                    nodeId={active.node.id}
-                    visibility={story.visibility}
-                    title={active.node.title}
-                    summary={active.node.summary ?? ""}
-                    disabled={!active.node.pages?.length}
-                    label={oneshot ? "Publish one-shot" : `Publish ${info.episode.toLowerCase()} ${active.number}`}
-                  />
-                ) : published === "1" ? null : (
-                  <p className="text-sm text-[var(--muted)]">This {oneshot ? "one-shot" : info.episode.toLowerCase()} is published.</p>
-                )}
-              </>
-            ) : (
-              <RichEditor
-                key={active.node.id}
-                workId={story.id}
-                nodeId={active.node.id}
-                visibility={story.visibility}
-                initialTitle={draft?.title || active.node.title}
-                initialBody={(draft?.body as Record<string, unknown>) || active.node.body}
-                justPublished={published === "1"}
-                publicHref={`/stories/${story.slug}/${active.node.id}`}
-              />
-            )}
-          </>
-        ) : (
-          <div className="card grid gap-3 p-6 md:p-10">
-            <p className="eyebrow">{info.label}</p>
-            <h3 className="serif text-3xl">{oneshot ? "This one-shot is missing its page" : `Add your first ${info.episode.toLowerCase()}`}</h3>
-            <p className="text-[var(--muted)]">
-              {info.visual
-                ? "Each entry holds its pages. Upload them in order and readers scroll straight through."
-                : "Each entry opens a writing editor that saves as you type."}
-            </p>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

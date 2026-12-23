@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { checkSpelling, publishNode, updateNodeDetails } from "@/app/actions";
 import { SpellReview } from "@/components/spell-review";
-import { replaceWholeWord, type SpellingIssue } from "@/lib/spellcheck-words";
+import { replaceWholeWord, spellingKey, type SpellingIssue } from "@/lib/spellcheck-words";
 
 function PublishButton({ disabled, checking, reviewing, label, onReview }: { disabled?: boolean; checking?: boolean; reviewing: boolean; label: string; onReview: () => void }) {
   const { pending } = useFormStatus();
@@ -49,8 +49,11 @@ export function VisualPublishForm({
   async function beginReview() {
     setError("");
     setChecking(true);
+    // Save details can refresh this node in place. Always review its latest values.
+    setDraftTitle(title);
+    setDraftSummary(summary);
     try {
-      const found = await checkSpelling(`${draftTitle}\n${draftSummary}`);
+      const found = await checkSpelling(`${title}\n${summary}`);
       setIssues(found);
       setReviewing(true);
     } catch (caught) {
@@ -88,9 +91,12 @@ export function VisualPublishForm({
           onReplace={(from, to) => {
             setDraftTitle((value) => replaceWholeWord(value, from, to));
             setDraftSummary((value) => replaceWholeWord(value, from, to));
-            setIssues((current) => current.filter((issue) => issue.word.toLowerCase() !== from.toLowerCase()));
+            setIssues((current) => current.filter((issue) => spellingKey(issue.word) !== spellingKey(from)));
           }}
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            setReviewing(false);
+            formRef.current?.querySelector("button")?.focus();
+          }}
           busy={publishing}
           onPublish={() => {
             void (async () => {

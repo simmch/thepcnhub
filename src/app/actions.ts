@@ -581,7 +581,8 @@ export async function publishArtwork(input: {
   const visibility = input.visibility === "password" ? "password" : "public";
   const supabase = await createClient();
   let passwordHash: string | null = null;
-  if (visibility === "password" && input.password) {
+  if (visibility === "password") {
+    if (!input.password.trim()) throw new Error("Enter a password to lock this artwork.");
     const { data: hash, error: hashError } = await supabase.rpc("hash_content_password", { plain: input.password });
     if (hashError || !hash) throw new Error("Could not lock that image.");
     passwordHash = hash;

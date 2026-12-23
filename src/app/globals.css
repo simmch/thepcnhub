@@ -217,20 +217,17 @@
 .prose-pcn img { max-width: 100%; border-radius: 0.4rem; margin: 1rem 0; }
 .prose-pcn blockquote { border-left: 2px solid var(--gold); padding-left: 1.2em; color: var(--muted); }
 
-.spell-review {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 1.25rem;
-  background: rgb(7 8 12 / 72%);
-}
+html:has(.spell-review-panel[open]) { overflow: hidden; }
+.spell-review-panel::backdrop { background: rgb(7 8 12 / 80%); }
 .spell-review-panel {
-  width: min(44rem, 100%);
-  max-height: min(90svh, 52rem);
+  width: min(44rem, 100% - 2rem);
+  max-height: min(90dvh, 52rem);
+  margin: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
   overflow: auto;
-  padding: 1.25rem;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 1.75rem);
 }
 .spell-review-doc {
   margin-top: 1.25rem;

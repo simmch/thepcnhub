@@ -1,0 +1,94 @@
+.demo, .desk {
+  --ink-color: #92aeff;
+  max-width: 82rem;
+  margin: calc(1.5rem - var(--page-space)) auto 0;
+  min-width: 0;
+}
+.demo { max-width: 60rem; }
+.desk[data-format=oneshot] { --ink-color: #ffa178; }
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(16rem, 21rem);
+  gap: 1.5rem clamp(2rem,4vw,5rem);
+  align-items: start;
+}
+.head {
+  display: grid;
+  grid-column: 1/-1;
+  grid-template-columns: minmax(0,1fr) 24%;
+  align-items: center;
+  gap: 1rem;
+  padding-block: .5rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.demo .head { margin-bottom: 1.5rem; }
+.head h1 {
+  font: 600 clamp(3rem,5.6vw,6.25rem)/1 var(--font-ui);
+  letter-spacing: -.068em;
+  margin-block: .4rem .75rem;
+}
+.head em { font: italic 1.08em/1 var(--font-display); letter-spacing: -.03em; color: var(--ink-color); }
+.head :global(.eyebrow) { color: var(--ink-color); }
+.nav { display: flex; flex-wrap: wrap; gap: .15rem 1.5rem; }
+.print { height: 12rem; }
+.intro { max-width: 34rem; color: var(--muted); line-height: 1.6; }
+.intro a { color: var(--ink); text-underline-offset: .25rem; }
+.settings, .editor {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+.settings { gap: 1.35rem; }
+.settings :global(.series-cover) { width: min(100%,9rem); }
+.settings :global(.icon-btn) { width: 44px; height: 44px; }
+.settings :global(.pill):focus-within { outline: 2px solid var(--gold); outline-offset: 3px; }
+.summary { border-block: 1px solid var(--line); }
+.summary summary { padding-block: .75rem; font-size: .9rem; color: var(--muted); }
+.summary form { padding-bottom: 1rem; }
+.writing { min-width: 0; }
+.writing input[id=draft-title] {
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  border-radius: 0;
+  padding: .25rem 0 .6rem;
+  font: 400 clamp(1.9rem,3vw,3.2rem)/1.2 var(--font-display);
+  letter-spacing: -.02em;
+}
+.writing :global(.manuscript) { border-radius: .5rem; }
+.writing :global(.pill-active) { background: var(--ink-color); border-color: var(--ink-color); }
+.writing :global(.tiptap) { max-width: 65ch; margin: auto; }
+.writing :global(.tiptap) > :first-child { margin-top: 0; }
+.writing :global(.reader-proof) { width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .print { animation: openPrint .48s cubic-bezier(.18,.76,.22,1); }
+  .writing :global(.reader-proof) { animation: openProof .34s ease-out; }
+}
+@keyframes openPrint {
+  from { clip-path: polygon(0 100%, 0 100%, 0 100%, 0 100%); }
+  to { clip-path: polygon(0 0,100% 0,100% 100%,0 100%); }
+}
+@keyframes openProof {
+  from { opacity: .6; transform: translateY(.5rem); }
+  to { opacity: 1; transform: none; }
+}
+@media (width < 64rem) {
+  .desk { grid-template-columns: minmax(0,1fr); max-width: 46rem; }
+  .desk[data-blank=true] .editor { order: 1; }
+  .settings { border-top: 1px solid var(--line); padding-top: 1rem; }
+  .settings :global(.series-cover) { width: 6rem; }
+}
+@media (width < 40rem) {
+  .demo, .desk { margin-top: calc(.75rem - var(--page-space)); }
+  .head { position: relative; grid-template-columns: minmax(0,1fr); padding-block: 0 .9rem; }
+  .demo .head { padding-top: 3.75rem; margin-bottom: .9rem; }
+  .desk .head { padding-top: 3.25rem; }
+  .print { position: absolute; inset: 0 0 auto; height: 2.85rem; }
+  .head h1 { font-size: clamp(2.35rem,10vw,3.4rem); }
+  .intro { font-size: .9rem; }
+  .desk, .editor { gap: .8rem; }
+  .nav { justify-content: space-between; }
+  .writing :global(.draft-tools) { display: flex; }
+  .writing :global(.draft-tools) span { flex-basis: 100%; }
+  .writing :global(.draft-tools) button { flex: 1 1 auto; }
+}
