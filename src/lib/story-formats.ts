@@ -32,6 +32,14 @@ export function formatInfo(format: string | null | undefined) {
   return STORY_FORMATS[isStoryFormat(format ?? "") ? (format as StoryFormat) : "novel"];
 }
 
+export function isOneshot(work: { structure?: string | null } | null | undefined) {
+  return work?.structure === "oneshot";
+}
+
+export function workKindLabel(work: { structure?: string | null; format?: string | null }) {
+  return isOneshot(work) ? "One-shot" : formatInfo(work.format).label;
+}
+
 export type EpisodeEntry = { node: WorkNode; number: number };
 export type ArcGroup = { arc: WorkNode | null; episodes: EpisodeEntry[] };
 

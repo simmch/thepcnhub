@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   devIndicators: false,
+  serverExternalPackages: ["nspell", "dictionary-en"],
   experimental: {
     // Art used to travel through a Server Action, which rejects anything over 1 MB.
     // Images now upload directly to storage. This keeps other form posts from failing

@@ -53,7 +53,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
       {stories.length > 0 ? (
         <SeriesGrid stories={stories} />
       ) : active ? (
-        <p className="text-muted">No {STORY_FORMATS[active].label.toLowerCase()} series yet.</p>
+        <p className="text-muted">No {STORY_FORMATS[active].label.toLowerCase()} stories yet.</p>
       ) : null}
       {!active ? <DemoShelf collection="stories" /> : null}
     </div>

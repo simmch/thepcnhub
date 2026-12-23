@@ -7,7 +7,7 @@ import { PageStrip, ReaderSettings, ReadingProgress, RevealProse } from "@/compo
 import { UserIdentity } from "@/components/user-avatar";
 import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
 import { getCurrentProfile, isUnlocked } from "@/lib/session";
-import { episodeList, formatInfo, groupByArc, readingMinutes } from "@/lib/story-formats";
+import { episodeList, formatInfo, groupByArc, isOneshot, readingMinutes } from "@/lib/story-formats";
 import { createClient } from "@/lib/supabase/server";
 import type { CommentRow, Work, WorkNode } from "@/lib/types";
 
@@ -49,6 +49,7 @@ export default async function EpisodePage({
   const next = episodes[index + 1];
   const arc = groupByArc(published).find((group) => group.episodes.some((entry) => entry.node.id === chapter.id))?.arc;
   const info = formatInfo(story.format);
+  const oneshot = isOneshot(story);
   const visual = info.visual && chapter.pages?.length > 0;
 
   await recordView("work_node", chapter.id);
@@ -74,12 +75,12 @@ export default async function EpisodePage({
           ) : null}
           <span className="min-w-0 truncate">{story.title}</span>
         </Link>
-        <span className="hidden text-sm text-[var(--muted)] tabular-nums sm:inline">{number} / {episodes.length}</span>
+        {oneshot ? null : <span className="hidden text-sm text-[var(--muted)] tabular-nums sm:inline">{number} / {episodes.length}</span>}
         {!visual ? <ReaderSettings /> : null}
       </nav>
 
       <header className={`reader-head ${visual ? "reader-head-visual" : ""}`}>
-        <p className="eyebrow">{arc ? `${arc.title} · ` : ""}{info.episode} {number}</p>
+        <p className="eyebrow">{oneshot ? "One-shot" : `${arc ? `${arc.title} · ` : ""}${info.episode} ${number}`}</p>
         <h1 className="serif text-balance">{chapter.title}</h1>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-[var(--muted)]">
           {story.profiles ? (
@@ -100,11 +101,11 @@ export default async function EpisodePage({
       ) : chapter.body_html ? (
         <RevealProse html={chapter.body_html} />
       ) : (
-        <p className="reader-empty" data-reader-body>This {info.episode.toLowerCase()} has no content yet.</p>
+        <p className="reader-empty" data-reader-body>This {oneshot ? "one-shot" : info.episode.toLowerCase()} has no content yet.</p>
       )}
 
       <footer className="reader-end">
-        <p className="eyebrow">End of {info.episode.toLowerCase()} {number}</p>
+        <p className="eyebrow">{oneshot ? "End of one-shot" : `End of ${info.episode.toLowerCase()} ${number}`}</p>
         <div className="reader-end-nav">
           {previous ? (
             <Link href={`/stories/${story.slug}/${previous.node.id}`} className="reader-end-link">
@@ -113,7 +114,7 @@ export default async function EpisodePage({
             </Link>
           ) : <span />}
           <Link href={`/stories/${story.slug}`} className="reader-end-link reader-end-contents">
-            <List size={18} aria-hidden="true" /> Contents
+            <List size={18} aria-hidden="true" /> {oneshot ? "Story page" : "Contents"}
           </Link>
           {next ? (
             <Link href={`/stories/${story.slug}/${next.node.id}`} className="reader-end-link reader-end-next">

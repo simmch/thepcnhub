@@ -19,7 +19,9 @@ import {
 import { syncAwardActivityFromDiscord } from "@/lib/discord-activity";
 import { loadAllGuildMembers, syncGuildMembersFromDiscord, syncGuildMembersFromHub } from "@/lib/discord-members";
 import { siteOrigin } from "@/lib/site-origin";
-import { isStoryFormat } from "@/lib/story-formats";
+import { formatInfo, isStoryFormat } from "@/lib/story-formats";
+import { findSpellingIssues } from "@/lib/spellcheck";
+import type { SpellingIssue } from "@/lib/spellcheck-words";
 
 function requireMember(profile: Awaited<ReturnType<typeof getCurrentProfile>>) {
   if (!profile?.is_guild_member) {
@@ -226,6 +228,8 @@ export async function createWork(formData: FormData) {
   if (!profile?.is_author) throw new Error("Author access required.");
   const title = String(formData.get("title") ?? "").trim() || "Untitled";
   const format = String(formData.get("format") ?? "novel");
+  const storyFormat = isStoryFormat(format) ? format : "novel";
+  const oneshot = String(formData.get("structure") ?? "series") === "oneshot";
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("works")
@@ -234,13 +238,31 @@ export async function createWork(formData: FormData) {
       title,
       slug: slugify(title),
       synopsis: String(formData.get("synopsis") ?? ""),
-      format: isStoryFormat(format) ? format : "novel",
+      format: storyFormat,
+      structure: oneshot ? "oneshot" : "series",
+      series_status: oneshot ? "completed" : "ongoing",
       reading_direction: format === "manga" ? "rtl" : "ltr",
     })
     .select("id, slug")
     .single();
   if (error || !data) throw error ?? new Error("Could not create story.");
+  if (oneshot) {
+    const { data: node, error: nodeError } = await supabase.from("work_nodes").insert({
+      work_id: data.id,
+      kind: formatInfo(storyFormat).episode.toLowerCase(),
+      title,
+      sort_order: 1,
+    }).select("id").single();
+    if (nodeError || !node) throw nodeError ?? new Error("Could not start that one-shot.");
+    redirect(`/studio/stories/${data.id}?node=${node.id}`);
+  }
   redirect(`/studio/stories/${data.id}`);
+}
+
+export async function checkSpelling(text: string): Promise<SpellingIssue[]> {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  return findSpellingIssues(text.slice(0, 200_000));
 }
 
 function ownMediaPath(profileId: string, path: string) {
@@ -328,9 +350,17 @@ export async function unpublishNode(formData: FormData) {
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
   const nodeId = Number(formData.get("node_id"));
+  const owned = await requireOwnedWork(workId, profile);
   const supabase = await createClient();
   await supabase.from("work_nodes").update({ status: "draft" }).eq("id", nodeId).eq("work_id", workId);
+  const { count } = await supabase.from("work_nodes").select("id", { count: "exact", head: true }).eq("work_id", workId).eq("status", "published");
+  if (!count) {
+    await supabase.from("works").update({ status: "draft" }).eq("id", workId);
+  }
   revalidatePath(`/studio/stories/${workId}`);
+  revalidatePath("/stories");
+  revalidatePath("/");
+  if (owned.slug) revalidatePath(`/stories/${owned.slug}`);
 }
 
 export async function saveDraft(input: {
@@ -368,6 +398,8 @@ export async function addNode(formData: FormData) {
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
   const supabase = await createClient();
+  const { data: work } = await supabase.from("works").select("structure").eq("id", workId).maybeSingle();
+  if (work?.structure === "oneshot") throw new Error("A one-shot stays a single piece.");
   const { data: last } = await supabase
     .from("work_nodes")
     .select("sort_order")
@@ -389,11 +421,87 @@ export async function addNode(formData: FormData) {
   if (data) redirect(`/studio/stories/${workId}${kind === "arc" ? "" : `?node=${data.id}`}`);
 }
 
+async function requireOwnedWork(workId: number, profile: { id: string; is_admin: boolean }) {
+  const supabase = await createClient();
+  const { data: work } = await supabase.from("works").select("id, author_id, slug, cover_path").eq("id", workId).maybeSingle();
+  if (!work || (work.author_id !== profile.id && !profile.is_admin)) throw new Error("You can only change your own stories.");
+  return work;
+}
+
+async function clearEngagement(targetType: string, targetIds: number[]) {
+  if (!targetIds.length || !hasAdminClient()) return;
+  const admin = createAdminClient();
+  await admin.from("comments").delete().eq("target_type", targetType).in("target_id", targetIds);
+  await admin.from("ratings").delete().eq("target_type", targetType).in("target_id", targetIds);
+  await admin.from("favorites").delete().eq("target_type", targetType).in("target_id", targetIds);
+  await admin.from("page_views").delete().eq("target_type", targetType).in("target_id", targetIds);
+  await admin.from("featured_items").delete().eq("target_type", targetType).in("target_id", targetIds);
+}
+
+async function removeOwnedMedia(paths: Array<string | null | undefined>) {
+  const unique = [...new Set(paths.filter((path): path is string => Boolean(path)))];
+  if (!unique.length) return;
+  const supabase = await createClient();
+  await supabase.storage.from("media").remove(unique);
+}
+
+async function authorUsername(authorId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("profiles").select("username").eq("id", authorId).maybeSingle();
+  return data?.username ?? null;
+}
+
+export async function deleteWork(formData: FormData) {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  const workId = Number(formData.get("work_id"));
+  if (!Number.isFinite(workId)) throw new Error("That story could not be found.");
+  const work = await requireOwnedWork(workId, profile);
+  const supabase = await createClient();
+  const { data: nodes } = await supabase.from("work_nodes").select("id, pages").eq("work_id", workId);
+  const nodeIds = (nodes ?? []).map((node) => node.id as number);
+  const pages = (nodes ?? []).flatMap((node) => (Array.isArray(node.pages) ? node.pages : []));
+  const { error } = await supabase.from("works").delete().eq("id", workId);
+  if (error) throw new Error("Could not delete that story.");
+  await clearEngagement("work", [workId]);
+  await clearEngagement("work_node", nodeIds);
+  await removeOwnedMedia([work.cover_path, ...pages]);
+  const username = await authorUsername(work.author_id);
+  revalidatePath("/");
+  revalidatePath("/stories");
+  revalidatePath("/studio");
+  revalidatePath(`/stories/${work.slug}`);
+  if (username) revalidatePath(`/u/${username}`);
+  redirect("/studio");
+}
+
+export async function deleteArtwork(formData: FormData) {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  const artworkId = Number(formData.get("artwork_id"));
+  if (!Number.isFinite(artworkId)) throw new Error("That artwork could not be found.");
+  const supabase = await createClient();
+  const { data: art } = await supabase.from("artworks").select("id, author_id, image_path").eq("id", artworkId).maybeSingle();
+  if (!art || (art.author_id !== profile.id && !profile.is_admin)) throw new Error("You can only delete your own art.");
+  const { error } = await supabase.from("artworks").delete().eq("id", artworkId);
+  if (error) throw new Error("Could not delete that artwork.");
+  await clearEngagement("artwork", [artworkId]);
+  await removeOwnedMedia([art.image_path]);
+  const username = await authorUsername(art.author_id);
+  revalidatePath("/");
+  revalidatePath("/art");
+  revalidatePath("/studio");
+  revalidatePath(`/art/${artworkId}`);
+  if (username) revalidatePath(`/u/${username}`);
+  redirect("/studio");
+}
+
 export async function publishNode(formData: FormData) {
   const profile = await getCurrentProfile();
   if (!profile?.is_author) throw new Error("Author access required.");
   const nodeId = Number(formData.get("node_id"));
   const workId = Number(formData.get("work_id"));
+  await requireOwnedWork(workId, profile);
   const supabase = await createClient();
   const section = await supabase.from("work_nodes").update({
     status: "published",
@@ -404,12 +512,19 @@ export async function publishNode(formData: FormData) {
     status: "published",
     published_at: new Date().toISOString(),
     visibility: String(formData.get("visibility") ?? "public"),
-  }).eq("id", workId).select("id").single();
+  }).eq("id", workId).select("id, slug").single();
   if(work.error) throw work.error;
   if (formData.get("delete_draft") === "on") {
     await supabase.from("drafts").delete().eq("node_id", nodeId).eq("author_id", profile.id);
   }
   revalidatePath(`/studio/stories/${workId}`);
+  revalidatePath("/stories");
+  revalidatePath("/");
+  if (work.data?.slug) {
+    revalidatePath(`/stories/${work.data.slug}`);
+    revalidatePath(`/stories/${work.data.slug}/${nodeId}`);
+  }
+  redirect(`/studio/stories/${workId}?node=${nodeId}&published=1`);
 }
 
 export async function deleteDraft(formData: FormData) {

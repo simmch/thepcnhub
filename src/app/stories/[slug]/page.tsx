@@ -7,7 +7,7 @@ import { RatingForm } from "@/components/rating-form";
 import { UserIdentity } from "@/components/user-avatar";
 import { signedMediaUrl } from "@/lib/media";
 import { getCurrentProfile, isUnlocked } from "@/lib/session";
-import { SERIES_STATUS, formatInfo, groupByArc } from "@/lib/story-formats";
+import { SERIES_STATUS, formatInfo, groupByArc, isOneshot } from "@/lib/story-formats";
 import { createClient } from "@/lib/supabase/server";
 import type { CommentRow, Work, WorkNode } from "@/lib/types";
 
@@ -33,6 +33,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
   const story = work as Work;
   await recordView("work", story.id);
   const info = formatInfo(story.format);
+  const oneshot = isOneshot(story);
 
   const locked = story.visibility === "password" && story.author_id !== profile?.id && !(await isUnlocked("work", story.id));
   const [{ data: nodes }, { data: ratings }, { data: comments }, cover] = await Promise.all([
@@ -73,11 +74,15 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
         </div>
         <div className="min-w-0">
           <p className="eyebrow flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{info.label}</span>
+            <span>{oneshot ? "One-shot" : info.label}</span>
             <span aria-hidden="true">·</span>
-            <span>{SERIES_STATUS[story.series_status]}</span>
-            <span aria-hidden="true">·</span>
-            <span>{episodes.length} {info.episode.toLowerCase()}{episodes.length === 1 ? "" : "s"}</span>
+            <span>{oneshot ? info.label : SERIES_STATUS[story.series_status]}</span>
+            {oneshot ? null : (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{episodes.length} {info.episode.toLowerCase()}{episodes.length === 1 ? "" : "s"}</span>
+              </>
+            )}
             {locked ? <span className="flex items-center gap-1"><LockKeyhole size={13} aria-hidden="true" /> Password locked</span> : null}
           </p>
           <h1 className="serif mt-3 text-[clamp(2.6rem,6vw,5.5rem)] leading-[1.02] text-balance">{story.title}</h1>
@@ -101,7 +106,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
           {!locked && first ? (
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href={`/stories/${story.slug}/${first.node.id}`} className="btn">
-                <BookOpen size={18} aria-hidden="true" /> Start reading
+                <BookOpen size={18} aria-hidden="true" /> {oneshot ? "Read this one-shot" : "Start reading"}
               </Link>
               {latest && latest !== first ? (
                 <Link href={`/stories/${story.slug}/${latest.node.id}`} className="btn btn-ghost">
@@ -141,7 +146,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
         </form>
       ) : (
         <section className="mx-auto mt-14 max-w-3xl" aria-labelledby="contents">
-          <h2 id="contents" className="serif mb-5 text-3xl md:text-4xl">Contents</h2>
+          <h2 id="contents" className="serif mb-5 text-3xl md:text-4xl">{oneshot ? "The story" : "Contents"}</h2>
           {groups.length ? (
             <div className="space-y-10">
               {groups.map((group) => (
@@ -151,12 +156,14 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
                     {group.episodes.map(({ node, number }) => (
                       <li key={node.id}>
                         <Link href={`/stories/${story.slug}/${node.id}`} className="group flex items-center gap-4 py-5 md:gap-7">
+                          {oneshot ? null : (
                           <span aria-hidden="true" className="w-8 shrink-0 font-mono text-xs text-[var(--muted)] tabular-nums">
                             {String(number).padStart(2, "0")}
                           </span>
+                          )}
                           <span className="min-w-0 flex-1">
                             <span className="eyebrow flex flex-wrap items-center gap-2">
-                              {info.episode} {number}
+                              {oneshot ? "One-shot" : `${info.episode} ${number}`}
                               {node.published_at && now - new Date(node.published_at).getTime() < WEEK ? <span className="new-badge">New</span> : null}
                             </span>
                             <span className="serif mt-1 block text-2xl group-hover:text-[var(--gold)] md:text-3xl">{node.title}</span>

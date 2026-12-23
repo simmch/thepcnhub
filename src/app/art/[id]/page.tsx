@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, LockKeyhole } from "lucide-react";
-import { recordView, toggleFavorite, unlockContent } from "@/app/actions";
+import { deleteArtwork, recordView, toggleFavorite, unlockContent } from "@/app/actions";
 import { CommentThread } from "@/components/comment-thread";
+import { ConfirmDelete } from "@/components/confirm-delete";
 import { RatingForm } from "@/components/rating-form";
 import { UserIdentity } from "@/components/user-avatar";
 import { signedMediaUrl } from "@/lib/media";
@@ -58,6 +59,18 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
           </p>
         ) : null}
         {art.caption ? <p className="mt-5 max-w-prose text-lg leading-relaxed whitespace-pre-wrap text-[var(--muted)]">{art.caption}</p> : null}
+        {profile && (profile.id === art.author_id || profile.is_admin) ? (
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link href="/studio#art" className="text-link">Manage in Studio</Link>
+            <ConfirmDelete
+              action={deleteArtwork}
+              fields={{ artwork_id: art.id }}
+              confirmText={`Delete “${art.title}”? This removes the artwork and cannot be undone.`}
+              label="Delete artwork"
+              itemName={art.title}
+            />
+          </div>
+        ) : null}
       </header>
       {locked ? (
         <form action={unlockContent} className="card mt-8 p-5 sm:p-7">

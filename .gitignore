@@ -44,3 +44,4 @@ next-env.d.ts
 /.test-users.local
 /.test-users.local.link
 /SASUKE_LOG.md
+/context/SASUKE_LOG.md

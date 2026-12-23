@@ -18,6 +18,7 @@ export type Work = {
   synopsis: string | null;
   cover_path: string | null;
   format: StoryFormat;
+  structure: "series" | "oneshot";
   genres: string[];
   series_status: "ongoing" | "completed" | "hiatus";
   reading_direction: "ltr" | "rtl";

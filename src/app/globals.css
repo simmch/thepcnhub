@@ -217,6 +217,48 @@
 .prose-pcn img { max-width: 100%; border-radius: 0.4rem; margin: 1rem 0; }
 .prose-pcn blockquote { border-left: 2px solid var(--gold); padding-left: 1.2em; color: var(--muted); }
 
+.spell-review {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgb(7 8 12 / 72%);
+}
+.spell-review-panel {
+  width: min(44rem, 100%);
+  max-height: min(90svh, 52rem);
+  overflow: auto;
+  padding: 1.25rem;
+}
+.spell-review-doc {
+  margin-top: 1.25rem;
+  max-height: 16rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 1rem;
+  background: var(--bg);
+}
+.spell-review-issue {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.spell-mark {
+  background: rgb(255 190 106 / 28%);
+  color: inherit;
+  padding: 0 0.15em;
+  border-radius: 0.2em;
+}
+.publish-confirm {
+  border: 1px solid var(--gold);
+  border-radius: 0.75rem;
+  padding: 1rem 1.15rem;
+  background: rgb(146 174 255 / 10%);
+}
+
 .tiptap { min-height: 55svh; }
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);

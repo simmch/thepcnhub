@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ArrowUpRight, LockKeyhole } from "lucide-react";
 import { UserIdentity } from "@/components/user-avatar";
-import { formatInfo } from "@/lib/story-formats";
+import { formatInfo, isOneshot } from "@/lib/story-formats";
 import type { Artwork, Work } from "@/lib/types";
 
 export function CollectionHeading({
@@ -35,7 +35,7 @@ export function CollectionHeading({
               ? "Meet a railway conductor and a goblin with a pencil in our first demo edition."
               : "Explore three original prints in our first demo edition."
             : stories
-              ? "Read a series, or add your own. PCN members can publish after signing in."
+              ? "Read a story, or add your own. PCN members can publish after signing in."
               : "Browse the gallery, or add a piece. PCN members can publish after signing in."}
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -93,7 +93,7 @@ export function SeriesGrid({ stories }: { stories: (Work & { coverUrl: string | 
                 ) : (
                   <span className="series-cover-blank" aria-hidden="true">{story.title.slice(0, 1)}</span>
                 )}
-                <span className="series-format">{info.label}</span>
+                <span className="series-format">{isOneshot(story) ? "One-shot" : info.label}</span>
                 {story.visibility === "password" ? (
                   <span className="series-lock"><LockKeyhole size={13} aria-hidden="true" /><span className="sr-only">Password locked</span></span>
                 ) : null}
@@ -101,7 +101,7 @@ export function SeriesGrid({ stories }: { stories: (Work & { coverUrl: string | 
               <h2 className="serif mt-3 text-2xl leading-tight group-hover:text-gold group-focus-visible:text-gold">{story.title}</h2>
             </Link>
             <p className="mt-1 text-sm text-muted">
-              {story.episodeCount} {info.episode.toLowerCase()}{story.episodeCount === 1 ? "" : "s"}
+              {isOneshot(story) ? "One-shot" : `${story.episodeCount} ${info.episode.toLowerCase()}${story.episodeCount === 1 ? "" : "s"}`}
               {story.profiles?.display_name ? (
                 <>
                   {" · "}

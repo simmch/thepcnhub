@@ -16,7 +16,10 @@ import {
   ListOrdered, Quote, Redo2, TextAlignCenter, TextAlignStart, Underline as UnderlineIcon, Undo2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { publishNode, saveDraft } from "@/app/actions";
+import { useFormStatus } from "react-dom";
+import { checkSpelling, publishNode, saveDraft } from "@/app/actions";
+import { SpellReview } from "@/components/spell-review";
+import { replaceWholeWord, replaceWholeWordInHtml, type SpellingIssue } from "@/lib/spellcheck-words";
 
 const localKey = "pcn:studio:trial:1";
 const sample = {
@@ -47,17 +50,42 @@ type Props = {
   nodeId: number;
   initialTitle: string;
   initialBody: Record<string, unknown>;
+  justPublished?: boolean;
+  publicHref?: string;
 };
 
-export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, initialBody }: Props) {
+function PublishSubmit({ canPublish, checking, reviewing, onReview }: { canPublish: boolean; checking: boolean; reviewing: boolean; onReview: () => void }) {
+  const { pending } = useFormStatus();
+  const busy = pending || checking;
+  return (
+    <>
+      <button disabled={!canPublish || busy} className="btn disabled:opacity-50" type="button" onClick={onReview}>
+        {checking ? "Checking spelling…" : canPublish ? "Publish" : "Save before publishing"}
+      </button>
+      <button hidden disabled={!reviewing || pending} type="submit">
+        {pending ? "Publishing…" : "Publish now"}
+      </button>
+    </>
+  );
+}
+
+export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, initialBody, justPublished, publicHref }: Props) {
   const [title, setTitle] = useState(initialTitle);
   const [status, setStatus] = useState("Draft ready");
-  const canPublish = status==="Draft ready" || status.startsWith("Saved ");
+  const canPublish = !status.startsWith("Save failed") && status !== "Saving…";
   const [preview, read] = useState(false);
   const [words, count] = useState(0);
   const dirty = useRef(false);
   const saving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const publishForm = useRef<HTMLFormElement>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [issues, setIssues] = useState<SpellingIssue[]>([]);
+  const [reviewBody, setReviewBody] = useState("");
+  const [publishError, setPublishError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const saveWait = useRef<Promise<void> | null>(null);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -85,21 +113,32 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
   });
 
   async function persist() {
-    if (!editor) return;
-    if (saving.current) return;
+    if (!editor) return false;
+    if (saveWait.current) await saveWait.current;
+    if (!dirty.current) return true;
     saving.current = true;
     dirty.current = false;
     setStatus("Saving…");
-    try {
-      // Normalize ProseMirror attributes to plain objects for React server actions.
-      const body = JSON.parse(JSON.stringify(editor.getJSON()));
-      if(demo) localStorage.setItem(localKey, JSON.stringify({title,body}));
-      else await saveDraft({workId,nodeId,title,body,bodyHtml:editor.getHTML()});
-      if(!dirty.current) setStatus(demo ? "Saved in this browser" : "Saved " + new Date().toLocaleTimeString());
-    } catch {
-      dirty.current=true;
-      setStatus("Save failed. Retry or download your draft.");
-    } finally { saving.current=false; }
+    let saved = true;
+    const run = (async () => {
+      try {
+        // Normalize ProseMirror attributes to plain objects for React server actions.
+        const body = JSON.parse(JSON.stringify(editor.getJSON()));
+        if(demo) localStorage.setItem(localKey, JSON.stringify({title,body}));
+        else await saveDraft({workId,nodeId,title,body,bodyHtml:editor.getHTML()});
+        if(!dirty.current) setStatus(demo ? "Saved in this browser" : "Saved " + new Date().toLocaleTimeString());
+      } catch {
+        dirty.current=true;
+        saved = false;
+        setStatus("Save failed. Retry or download your draft.");
+      } finally {
+        saving.current=false;
+        saveWait.current = null;
+      }
+    })();
+    saveWait.current = run;
+    await run;
+    return saved;
   }
 
   useEffect(() => {
@@ -144,6 +183,35 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
     link.download=(title || "Draft")+".txt";
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+
+  function replaceInDraft(from: string, to: string) {
+    if (!editor) return;
+    setTitle((value) => replaceWholeWord(value, from, to));
+    const next = replaceWholeWord(editor.getText(), from, to);
+    setReviewBody(next);
+    const html = editor.getHTML();
+    editor.commands.setContent(replaceWholeWordInHtml(html, from, to));
+    dirty.current = true;
+    setIssues((current) => current.filter((issue) => issue.word.toLowerCase() !== from.toLowerCase()));
+  }
+
+  async function beginPublishReview() {
+    if (!editor) return;
+    setPublishError("");
+    setChecking(true);
+    try {
+      if (dirty.current && !(await persist())) throw new Error("Save the draft before publishing.");
+      const body = editor.getText();
+      setReviewBody(body);
+      const found = await checkSpelling(`${title}\n${body}`);
+      setIssues(found);
+      setReviewing(true);
+    } catch (caught) {
+      setPublishError(caught instanceof Error ? caught.message : "Could not check spelling.");
+    } finally {
+      setChecking(false);
+    }
   }
 
   const active: Record<string,boolean> = {
@@ -223,8 +291,24 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
           className="wrap-anywhere p-4 focus-within:ring-1 focus-within:ring-[var(--gold)] sm:p-7"
         />
       </div>
+      {justPublished ? (
+        <div className="publish-confirm" role="status">
+          <p className="serif text-2xl">Published</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">This piece is live. Readers can open it now.</p>
+          {publicHref ? <a className="text-link mt-2" href={publicHref}>View public page</a> : null}
+        </div>
+      ) : null}
       {!demo && visibility && (
-            <form action={publishNode} className="flex flex-wrap items-center justify-between gap-3">
+            <form
+              ref={publishForm}
+              action={publishNode}
+              className="flex flex-wrap items-center justify-between gap-3"
+              onSubmit={(event) => {
+                if (reviewing) return;
+                event.preventDefault();
+                void beginPublishReview();
+              }}
+            >
               <input type="hidden" name="work_id" value={workId} />
               <input type="hidden" name="node_id" value={nodeId} />
               <input type="hidden" name="visibility" value={visibility} />
@@ -232,9 +316,38 @@ export function RichEditor({ demo, visibility, workId, nodeId, initialTitle, ini
                 <input type="checkbox" name="delete_draft" className="size-5 shrink-0" />
                 Delete this draft after publishing
               </label>
-              <button disabled={!canPublish} className="btn disabled:opacity-50" type="submit">{canPublish?"Publish":"Save before publishing"}</button>
+              <div className="flex flex-wrap items-center gap-3">
+                {publishError ? <span role="alert" className="text-sm text-[var(--muted)]">{publishError}</span> : null}
+                <PublishSubmit canPublish={canPublish} checking={checking} reviewing={reviewing} onReview={() => void beginPublishReview()} />
+              </div>
             </form>
       )}
+      {reviewing ? (
+        <SpellReview
+          title={title}
+          body={reviewBody}
+          issues={issues}
+          onReplace={replaceInDraft}
+          onClose={() => setReviewing(false)}
+          busy={publishing}
+          onPublish={() => {
+            void (async () => {
+              setPublishing(true);
+              setPublishError("");
+              try {
+                if (!(await persist())) throw new Error("Save the draft before publishing.");
+                const form = publishForm.current;
+                const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+                if (submit) submit.disabled = false;
+                form?.requestSubmit();
+              } catch (caught) {
+                setPublishing(false);
+                setPublishError(caught instanceof Error ? caught.message : "Could not publish.");
+              }
+            })();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -4,18 +4,20 @@ import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from "lucide-react";
 import {
   addNode,
   deleteNode,
+  deleteWork,
   moveNode,
-  publishNode,
   unpublishNode,
   updateNodeDetails,
   updateWorkSettings,
 } from "@/app/actions";
+import { ConfirmDelete } from "@/components/confirm-delete";
 import { CoverUploader } from "@/components/cover-uploader";
 import { PageUploader } from "@/components/page-uploader";
+import { VisualPublishForm } from "@/components/publish-story";
 import { RichEditor } from "@/components/rich-editor";
 import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
 import { getCurrentProfile } from "@/lib/session";
-import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc } from "@/lib/story-formats";
+import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc, isOneshot } from "@/lib/story-formats";
 import { createClient } from "@/lib/supabase/server";
 import type { Work, WorkNode } from "@/lib/types";
 
@@ -43,10 +45,10 @@ export default async function StudioStoryPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ node?: string }>;
+  searchParams: Promise<{ node?: string; published?: string }>;
 }) {
   const { id } = await params;
-  const { node } = await searchParams;
+  const { node, published } = await searchParams;
   const profile = await getCurrentProfile();
   if (!profile?.is_author) redirect("/me");
   const supabase = await createClient();
@@ -54,6 +56,7 @@ export default async function StudioStoryPage({
   if (!work || (work.author_id !== profile.id && !profile.is_admin)) redirect("/studio");
   const story = work as Work;
   const info = formatInfo(story.format);
+  const oneshot = isOneshot(story);
   const { data: nodes } = await supabase.from("work_nodes").select("*").eq("work_id", story.id).order("sort_order");
   const all = (nodes ?? []) as WorkNode[];
   const groups = groupByArc(all);
@@ -70,20 +73,35 @@ export default async function StudioStoryPage({
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-10">
       <header className="studio-banner lg:col-span-2">
         <Link href="/studio" className="text-link">Back to Studio</Link>
-        <p className="eyebrow mt-3">{info.label} · {SERIES_STATUS[story.series_status]} · {publishedCount} of {episodes.length} published</p>
+        <p className="eyebrow mt-3">{oneshot ? `One-shot · ${info.label}` : `${info.label} · ${SERIES_STATUS[story.series_status]}`} · {oneshot ? (story.status === "published" ? "Published" : "Draft") : `${publishedCount} of ${episodes.length} published`}</p>
         <h1 className="serif mt-2 text-4xl md:text-6xl">{story.title}</h1>
-        {story.status === "published" ? (
+        {published === "1" ? (
+          <div className="publish-confirm mt-4" role="status">
+            <p className="serif text-2xl">Published</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">This {oneshot ? "one-shot" : info.episode.toLowerCase()} is live.</p>
+            <Link href={active ? `/stories/${story.slug}/${active.node.id}` : `/stories/${story.slug}`} className="text-link">View public page <ExternalLink size={16} aria-hidden="true" /></Link>
+          </div>
+        ) : story.status === "published" ? (
           <Link href={`/stories/${story.slug}`} className="text-link">View public page <ExternalLink size={16} aria-hidden="true" /></Link>
         ) : (
-          <p className="text-sm text-[var(--muted)]">Publish your first {info.episode.toLowerCase()} to make this series public.</p>
+          <p className="text-sm text-[var(--muted)]">{oneshot ? "Publish this one-shot to make it public." : `Publish your first ${info.episode.toLowerCase()} to make this series public.`}</p>
         )}
+        <div className="mt-4">
+          <ConfirmDelete
+            action={deleteWork}
+            fields={{ work_id: story.id }}
+            confirmText={`Delete “${story.title}”? This removes the whole ${oneshot ? "one-shot" : "story"} and cannot be undone.`}
+            label={oneshot ? "Delete one-shot" : "Delete story"}
+            itemName={story.title}
+          />
+        </div>
       </header>
 
       <aside className="min-w-0 space-y-6">
         <CoverUploader workId={story.id} title={story.title} initialUrl={cover} />
 
         <details className="card px-4">
-          <summary className="min-h-11 py-3">Series details</summary>
+          <summary className="min-h-11 py-3">{oneshot ? "One-shot details" : "Series details"}</summary>
           <form action={updateWorkSettings} className="grid grid-cols-1 gap-4 border-t border-[var(--line)] py-4">
             <input type="hidden" name="work_id" value={story.id} />
             <label className="grid gap-2">
@@ -104,12 +122,14 @@ export default async function StudioStoryPage({
               <span className="text-sm">Genres <span className="text-[var(--muted)]">(comma separated)</span></span>
               <input className="input" name="genres" defaultValue={story.genres.join(", ")} placeholder="Fantasy, Comedy" />
             </label>
+            {oneshot ? <input type="hidden" name="series_status" value="completed" /> : (
             <label className="grid gap-2">
               <span className="text-sm">Series status</span>
               <select className="input" name="series_status" defaultValue={story.series_status}>
                 {Object.entries(SERIES_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
+            )}
             <label className="grid gap-2">
               <span className="text-sm">Page order</span>
               <select className="input" name="reading_direction" defaultValue={story.reading_direction}>
@@ -133,6 +153,7 @@ export default async function StudioStoryPage({
           </form>
         </details>
 
+        {oneshot ? null : (
         <section aria-labelledby="contents-heading">
           <h2 id="contents-heading" className="eyebrow mb-3">Contents · in reading order</h2>
           {all.length ? (
@@ -168,7 +189,9 @@ export default async function StudioStoryPage({
             <p className="text-sm text-[var(--muted)]">Nothing here yet. Add your first {info.episode.toLowerCase()} below.</p>
           )}
         </section>
+        )}
 
+        {oneshot ? null : (
         <form action={addNode} className="card grid gap-3 p-4">
           <h2 className="serif text-xl">Add {info.episode.toLowerCase()}</h2>
           <input type="hidden" name="work_id" value={story.id} />
@@ -180,7 +203,9 @@ export default async function StudioStoryPage({
           <button className="btn" type="submit">Add {info.episode.toLowerCase()} {episodes.length + 1}</button>
           <p className="text-xs text-[var(--muted)]">New entries go to the end, under the latest arc.</p>
         </form>
+        )}
 
+        {oneshot ? null : (
         <details className="card px-4">
           <summary className="min-h-11 py-3">Start a new arc</summary>
           <form action={addNode} className="grid gap-3 border-t border-[var(--line)] py-4">
@@ -193,6 +218,7 @@ export default async function StudioStoryPage({
             <button className="btn-ghost btn" type="submit">Add arc</button>
           </form>
         </details>
+        )}
       </aside>
 
       <section className="min-w-0 space-y-5">
@@ -200,7 +226,7 @@ export default async function StudioStoryPage({
         {active ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="eyebrow">{info.episode} {active.number} · {active.node.status === "published" ? "Published" : "Draft"}</p>
+              <p className="eyebrow">{oneshot ? "One-shot" : `${info.episode} ${active.number}`} · {active.node.status === "published" ? "Published" : "Draft"}</p>
               <div className="flex flex-wrap gap-2">
                 {active.node.status === "published" ? (
                   <>
@@ -212,11 +238,13 @@ export default async function StudioStoryPage({
                     </form>
                   </>
                 ) : null}
+                {oneshot ? null : (
                 <form action={deleteNode}>
                   <input type="hidden" name="work_id" value={story.id} />
                   <input type="hidden" name="node_id" value={active.node.id} />
-                  <button className="pill" type="submit"><Trash2 size={15} aria-hidden="true" /> Delete</button>
+                  <button className="pill" type="submit"><Trash2 size={15} aria-hidden="true" /> Delete {info.episode.toLowerCase()}</button>
                 </form>
+                )}
               </div>
             </div>
 
@@ -245,14 +273,18 @@ export default async function StudioStoryPage({
                   initialPages={(active.node.pages ?? []).map((path, index) => ({ path, url: pageUrls[index] }))}
                 />
                 {active.node.status !== "published" ? (
-                  <form action={publishNode} className="flex flex-wrap items-center justify-end gap-3">
-                    <input type="hidden" name="work_id" value={story.id} />
-                    <input type="hidden" name="node_id" value={active.node.id} />
-                    <input type="hidden" name="visibility" value={story.visibility} />
-                    {!active.node.pages?.length ? <span className="text-sm text-[var(--muted)]">Add pages before publishing.</span> : null}
-                    <button className="btn" type="submit" disabled={!active.node.pages?.length}>Publish {info.episode.toLowerCase()} {active.number}</button>
-                  </form>
-                ) : null}
+                  <VisualPublishForm
+                    workId={story.id}
+                    nodeId={active.node.id}
+                    visibility={story.visibility}
+                    title={active.node.title}
+                    summary={active.node.summary ?? ""}
+                    disabled={!active.node.pages?.length}
+                    label={oneshot ? "Publish one-shot" : `Publish ${info.episode.toLowerCase()} ${active.number}`}
+                  />
+                ) : published === "1" ? null : (
+                  <p className="text-sm text-[var(--muted)]">This {oneshot ? "one-shot" : info.episode.toLowerCase()} is published.</p>
+                )}
               </>
             ) : (
               <RichEditor
@@ -262,13 +294,15 @@ export default async function StudioStoryPage({
                 visibility={story.visibility}
                 initialTitle={draft?.title || active.node.title}
                 initialBody={(draft?.body as Record<string, unknown>) || active.node.body}
+                justPublished={published === "1"}
+                publicHref={`/stories/${story.slug}/${active.node.id}`}
               />
             )}
           </>
         ) : (
           <div className="card grid gap-3 p-6 md:p-10">
             <p className="eyebrow">{info.label}</p>
-            <h3 className="serif text-3xl">Add your first {info.episode.toLowerCase()}</h3>
+            <h3 className="serif text-3xl">{oneshot ? "This one-shot is missing its page" : `Add your first ${info.episode.toLowerCase()}`}</h3>
             <p className="text-[var(--muted)]">
               {info.visual
                 ? "Each entry holds its pages. Upload them in order and readers scroll straight through."
