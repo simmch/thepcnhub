@@ -8,8 +8,9 @@ import { UserIdentity } from "@/components/user-avatar";
 import { signedMediaUrl } from "@/lib/media";
 import { getCurrentProfile, isUnlocked } from "@/lib/session";
 import { SERIES_STATUS, formatInfo, groupByArc, isOneshot } from "@/lib/story-formats";
+import { loadPublicContentsNodes } from "@/lib/public-story-nodes";
 import { createClient } from "@/lib/supabase/server";
-import type { CommentRow, Work, WorkNode } from "@/lib/types";
+import type { CommentRow, Work } from "@/lib/types";
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -36,8 +37,8 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
   const oneshot = isOneshot(story);
 
   const locked = story.visibility === "password" && story.author_id !== profile?.id && !(await isUnlocked("work", story.id));
-  const [{ data: nodes }, { data: ratings }, { data: comments }, cover] = await Promise.all([
-    supabase.from("work_nodes").select("*").eq("work_id", story.id).eq("status", "published").order("sort_order"),
+  const [nodes, { data: ratings }, { data: comments }, cover] = await Promise.all([
+    locked ? Promise.resolve([]) : loadPublicContentsNodes(supabase, story.id),
     supabase.from("ratings").select("stars").eq("target_type", "work").eq("target_id", story.id),
     supabase
       .from("comments")
@@ -48,7 +49,7 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
     signedMediaUrl(story.cover_path),
   ]);
   const average = ratings?.length ? ratings.reduce((sum, row) => sum + row.stars, 0) / ratings.length : null;
-  const groups = groupByArc((nodes ?? []) as WorkNode[]).filter((group) => group.episodes.length > 0);
+  const groups = groupByArc(nodes).filter((group) => group.episodes.length > 0);
   const episodes = groups.flatMap((group) => group.episodes);
   const first = episodes[0];
   const latest = episodes.at(-1);
@@ -151,7 +152,12 @@ export default async function SeriesPage({ params }: { params: Promise<{ slug: s
             <div className="space-y-10">
               {groups.map((group) => (
                 <section key={group.arc?.id ?? "start"} aria-label={group.arc?.title ?? "Episodes"}>
-                  {group.arc ? <h3 className="series-arc-title"><span className="eyebrow">Arc</span>{group.arc.title}</h3> : null}
+                  {group.arc ? (
+                    <h3 className="series-arc-title">
+                      <span className="eyebrow" aria-hidden="true">Arc</span>
+                      {group.arc.title}
+                    </h3>
+                  ) : null}
                   <ol className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
                     {group.episodes.map(({ node, number }) => (
                       <li key={node.id}>

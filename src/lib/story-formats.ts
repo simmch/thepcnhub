@@ -42,13 +42,22 @@ export function workKindLabel(work: { structure?: string | null; format?: string
 
 export type EpisodeEntry = { node: WorkNode; number: number };
 export type ArcGroup = { arc: WorkNode | null; episodes: EpisodeEntry[] };
+export type ArcBlock = { arc: WorkNode; chapters: WorkNode[] };
+
+export function isArcNode(node: { kind?: string | null }) {
+  return node.kind === "arc";
+}
+
+export function sortNodes<T extends { sort_order: number }>(nodes: T[]) {
+  return [...nodes].sort((a, b) => a.sort_order - b.sort_order);
+}
 
 // Arcs are divider rows in the same sort_order list; an episode belongs to the nearest arc above it.
 export function groupByArc(nodes: WorkNode[]): ArcGroup[] {
   const groups: ArcGroup[] = [{ arc: null, episodes: [] }];
   let number = 0;
-  for (const node of [...nodes].sort((a, b) => a.sort_order - b.sort_order)) {
-    if (node.kind === "arc") {
+  for (const node of sortNodes(nodes)) {
+    if (isArcNode(node)) {
       groups.push({ arc: node, episodes: [] });
     } else {
       number += 1;
@@ -56,6 +65,47 @@ export function groupByArc(nodes: WorkNode[]): ArcGroup[] {
     }
   }
   return groups.filter((group, index) => index > 0 || group.episodes.length > 0);
+}
+
+// Named arc blocks keep prologue chapters outside the first arc.
+export function splitArcBlocks(nodes: WorkNode[]): { prologue: WorkNode[]; blocks: ArcBlock[] } {
+  const prologue: WorkNode[] = [];
+  const blocks: ArcBlock[] = [];
+  let current: ArcBlock | null = null;
+  for (const node of sortNodes(nodes)) {
+    if (isArcNode(node)) {
+      current = { arc: node, chapters: [] };
+      blocks.push(current);
+    } else if (current) {
+      current.chapters.push(node);
+    } else {
+      prologue.push(node);
+    }
+  }
+  return { prologue, blocks };
+}
+
+export function flattenArcBlocks(prologue: WorkNode[], blocks: ArcBlock[]) {
+  return [...prologue, ...blocks.flatMap((block) => [block.arc, ...block.chapters])];
+}
+
+export function moveArcBlock(nodes: WorkNode[], arcId: number, direction: -1 | 1) {
+  const { prologue, blocks } = splitArcBlocks(nodes);
+  const index = blocks.findIndex((block) => block.arc.id === arcId);
+  const swap = index + direction;
+  if (index < 0 || swap < 0 || swap >= blocks.length) return null;
+  const next = [...blocks];
+  [next[index], next[swap]] = [next[swap], next[index]];
+  return flattenArcBlocks(prologue, next);
+}
+
+export function insertIndexForArcEnd(nodes: WorkNode[], arcId: number) {
+  const ordered = sortNodes(nodes);
+  const arcIndex = ordered.findIndex((node) => node.id === arcId && isArcNode(node));
+  if (arcIndex < 0) return -1;
+  let index = arcIndex + 1;
+  while (index < ordered.length && !isArcNode(ordered[index])) index += 1;
+  return index;
 }
 
 export function episodeList(nodes: WorkNode[]): EpisodeEntry[] {

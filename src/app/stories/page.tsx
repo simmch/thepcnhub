@@ -22,6 +22,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
     .eq("status", "published")
     .in("visibility", ["public", "password"])
     .eq("work_nodes.status", "published")
+    .neq("work_nodes.kind", "arc")
     .order("updated_at", { ascending: false });
   if (active) query = query.eq("format", active);
   const { data } = await query;

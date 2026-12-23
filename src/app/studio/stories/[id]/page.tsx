@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink } from "lucide-react";
 import {
   addNode,
+  deleteArc,
   deleteNode,
   deleteWork,
+  moveArc,
   moveNode,
+  renameArc,
   unpublishNode,
   updateNodeDetails,
   updateWorkSettings,
@@ -17,24 +20,40 @@ import { VisualPublishForm } from "@/components/publish-story";
 import { RichEditor } from "@/components/rich-editor";
 import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
 import { getCurrentProfile } from "@/lib/session";
-import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc, isOneshot } from "@/lib/story-formats";
+import { FORMAT_KEYS, SERIES_STATUS, STORY_FORMATS, formatInfo, groupByArc, isOneshot, splitArcBlocks } from "@/lib/story-formats";
 import { createClient } from "@/lib/supabase/server";
 import type { Work, WorkNode } from "@/lib/types";
 
-function NodeControls({ workId, node, first, last }: { workId: number; node: WorkNode; first: boolean; last: boolean }) {
+function MoveButtons({
+  workId,
+  node,
+  first,
+  last,
+  action,
+  upLabel,
+  downLabel,
+}: {
+  workId: number;
+  node: WorkNode;
+  first: boolean;
+  last: boolean;
+  action: (formData: FormData) => void | Promise<void>;
+  upLabel: string;
+  downLabel: string;
+}) {
   return (
     <div className="flex shrink-0 gap-1">
-      <form action={moveNode}>
+      <form action={action}>
         <input type="hidden" name="work_id" value={workId} />
         <input type="hidden" name="node_id" value={node.id} />
         <input type="hidden" name="direction" value="up" />
-        <button className="icon-btn" type="submit" disabled={first} aria-label={`Move ${node.title} earlier`}><ArrowUp size={15} aria-hidden="true" /></button>
+        <button className="icon-btn" type="submit" disabled={first} aria-label={upLabel}><ArrowUp size={18} aria-hidden="true" /></button>
       </form>
-      <form action={moveNode}>
+      <form action={action}>
         <input type="hidden" name="work_id" value={workId} />
         <input type="hidden" name="node_id" value={node.id} />
         <input type="hidden" name="direction" value="down" />
-        <button className="icon-btn" type="submit" disabled={last} aria-label={`Move ${node.title} later`}><ArrowDown size={15} aria-hidden="true" /></button>
+        <button className="icon-btn" type="submit" disabled={last} aria-label={downLabel}><ArrowDown size={18} aria-hidden="true" /></button>
       </form>
     </div>
   );
@@ -45,10 +64,10 @@ export default async function StudioStoryPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ node?: string; published?: string }>;
+  searchParams: Promise<{ node?: string; published?: string; error?: string }>;
 }) {
   const { id } = await params;
-  const { node, published } = await searchParams;
+  const { node, published, error } = await searchParams;
   const profile = await getCurrentProfile();
   if (!profile?.is_author) redirect("/me");
   const supabase = await createClient();
@@ -60,6 +79,7 @@ export default async function StudioStoryPage({
   const { data: nodes } = await supabase.from("work_nodes").select("*").eq("work_id", story.id).order("sort_order");
   const all = (nodes ?? []) as WorkNode[];
   const groups = groupByArc(all);
+  const { blocks } = splitArcBlocks(all);
   const episodes = groups.flatMap((group) => group.episodes);
   const active = episodes.find((entry) => String(entry.node.id) === node) ?? episodes.at(-1);
   const { data: draft } = active && !info.visual
@@ -68,9 +88,10 @@ export default async function StudioStoryPage({
   const cover = await signedMediaUrl(story.cover_path);
   const pageUrls = active && info.visual ? await signedMediaUrls(active.node.pages ?? []) : [];
   const publishedCount = episodes.filter((entry) => entry.node.status === "published").length;
+  const arcIndexById = new Map(blocks.map((block, index) => [block.arc.id, index]));
 
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-10">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)] lg:gap-10">
       <header className="studio-banner lg:col-span-2">
         <Link href="/studio" className="text-link">Back to Studio</Link>
         <p className="eyebrow mt-3">{oneshot ? `One-shot · ${info.label}` : `${info.label} · ${SERIES_STATUS[story.series_status]}`} · {oneshot ? (story.status === "published" ? "Published" : "Draft") : `${publishedCount} of ${episodes.length} published`}</p>
@@ -154,21 +175,103 @@ export default async function StudioStoryPage({
         </details>
 
         {oneshot ? null : (
+        <section className="card grid gap-4 p-4" aria-labelledby="arcs-heading">
+          <div>
+            <h2 id="arcs-heading" className="serif text-2xl">Arcs</h2>
+            <p className="mt-1 text-sm text-[var(--muted)]">Arcs are headings. {info.episode}s under a heading belong to that arc. A series can have zero arcs, one arc, or as many as you need.</p>
+          </div>
+          {error === "arc-title" ? (
+            <p className="text-sm text-[var(--gold)]" role="alert">An arc needs a name. The previous name stays if you leave the field blank.</p>
+          ) : null}
+          <form action={addNode} className="grid gap-3">
+            <input type="hidden" name="work_id" value={story.id} />
+            <input type="hidden" name="kind" value="arc" />
+            <label className="grid gap-2">
+              <span className="text-sm">New arc name</span>
+              <input className="input" name="title" placeholder="Volume 2: The Long Night" required />
+            </label>
+            <button className="btn" type="submit">Add arc at the end</button>
+          </form>
+          {episodes.length ? (
+            <form action={addNode} className="grid gap-3 border-t border-[var(--line)] pt-4">
+              <input type="hidden" name="work_id" value={story.id} />
+              <input type="hidden" name="kind" value="arc" />
+              <label className="grid gap-2">
+                <span className="text-sm">Insert arc above a {info.episode.toLowerCase()}</span>
+                <select className="input" name="before_id" required defaultValue="">
+                  <option value="" disabled>Choose a {info.episode.toLowerCase()}</option>
+                  {episodes.map((entry) => (
+                    <option key={entry.node.id} value={entry.node.id}>{info.episode} {entry.number}: {entry.node.title}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-2">
+                <span className="text-sm">Arc name</span>
+                <input className="input" name="title" placeholder="The First Five" required />
+              </label>
+              <button className="btn-ghost btn" type="submit">Insert arc above that {info.episode.toLowerCase()}</button>
+              <p className="text-xs text-[var(--muted)]">Use this to wrap existing {info.episode.toLowerCase()}s, such as 1–5, into one arc.</p>
+            </form>
+          ) : null}
+        </section>
+        )}
+
+        {oneshot ? null : (
         <section aria-labelledby="contents-heading">
           <h2 id="contents-heading" className="eyebrow mb-3">Contents · in reading order</h2>
           {all.length ? (
             <ol className="studio-contents">
-              {groups.map((group) => (
+              {groups.map((group) => {
+                const arcIndex = group.arc ? (arcIndexById.get(group.arc.id) ?? -1) : -1;
+                return (
                 <li key={group.arc?.id ?? "start"}>
                   {group.arc ? (
                     <div className="studio-arc">
-                      <span className="min-w-0 flex-1">
-                        <span className="eyebrow">Arc</span>
+                      <div className="min-w-0">
+                        <span className="eyebrow" aria-hidden="true">Arc</span>
                         <span className="serif block text-lg">{group.arc.title}</span>
-                      </span>
-                      <NodeControls workId={story.id} node={group.arc} first={all[0]?.id === group.arc.id} last={all.at(-1)?.id === group.arc.id} />
+                      </div>
+                      <form action={renameArc} className="studio-arc-rename">
+                        <input type="hidden" name="work_id" value={story.id} />
+                        <input type="hidden" name="node_id" value={group.arc.id} />
+                        <label className="grid min-w-0 flex-1 gap-1">
+                          <span className="sr-only">Rename arc {group.arc.title}</span>
+                          <input className="input" name="title" defaultValue={group.arc.title} required />
+                        </label>
+                        <button className="pill" type="submit">Rename arc</button>
+                      </form>
+                      <div className="studio-arc-actions">
+                        <MoveButtons
+                          workId={story.id}
+                          node={group.arc}
+                          first={arcIndex <= 0}
+                          last={arcIndex === blocks.length - 1}
+                          action={moveArc}
+                          upLabel={`Move arc ${group.arc.title} earlier with its ${info.episode.toLowerCase()}s`}
+                          downLabel={`Move arc ${group.arc.title} later with its ${info.episode.toLowerCase()}s`}
+                        />
+                        <ConfirmDelete
+                          action={deleteArc}
+                          fields={{ work_id: story.id, node_id: group.arc.id }}
+                          confirmText={`Remove the arc “${group.arc.title}”? This deletes the heading only. Chapters and episodes in this arc stay in the series.`}
+                          label="Delete arc"
+                          itemName={group.arc.title}
+                        />
+                      </div>
+                      <form action={addNode} className="grid gap-2">
+                        <input type="hidden" name="work_id" value={story.id} />
+                        <input type="hidden" name="kind" value={info.episode.toLowerCase()} />
+                        <input type="hidden" name="arc_id" value={group.arc.id} />
+                        <label className="grid gap-1">
+                          <span className="text-sm">Add {info.episode.toLowerCase()} under this arc</span>
+                          <input className="input" name="title" placeholder={`${info.episode} ${episodes.length + 1}`} />
+                        </label>
+                        <button className="pill" type="submit">Add under {group.arc.title}</button>
+                      </form>
                     </div>
-                  ) : null}
+                  ) : (
+                    <p className="px-1 pb-2 text-xs text-[var(--muted)]">These {info.episode.toLowerCase()}s sit before the first arc.</p>
+                  )}
                   <ol>
                     {group.episodes.map((entry) => (
                       <li key={entry.node.id} className="studio-episode" aria-current={active?.node.id === entry.node.id ? "page" : undefined}>
@@ -178,12 +281,21 @@ export default async function StudioStoryPage({
                           </span>
                           <span className="block">{entry.node.title}</span>
                         </Link>
-                        <NodeControls workId={story.id} node={entry.node} first={all[0]?.id === entry.node.id} last={all.at(-1)?.id === entry.node.id} />
+                        <MoveButtons
+                          workId={story.id}
+                          node={entry.node}
+                          first={all[0]?.id === entry.node.id}
+                          last={all.at(-1)?.id === entry.node.id}
+                          action={moveNode}
+                          upLabel={`Move ${entry.node.title} earlier`}
+                          downLabel={`Move ${entry.node.title} later`}
+                        />
                       </li>
                     ))}
                   </ol>
                 </li>
-              ))}
+                );
+              })}
             </ol>
           ) : (
             <p className="text-sm text-[var(--muted)]">Nothing here yet. Add your first {info.episode.toLowerCase()} below.</p>
@@ -201,23 +313,8 @@ export default async function StudioStoryPage({
             <input className="input" name="title" placeholder={`${info.episode} ${episodes.length + 1}`} />
           </label>
           <button className="btn" type="submit">Add {info.episode.toLowerCase()} {episodes.length + 1}</button>
-          <p className="text-xs text-[var(--muted)]">New entries go to the end, under the latest arc.</p>
+          <p className="text-xs text-[var(--muted)]">New entries go to the end, under the latest arc. Use Add under this arc to place one inside a chosen heading.</p>
         </form>
-        )}
-
-        {oneshot ? null : (
-        <details className="card px-4">
-          <summary className="min-h-11 py-3">Start a new arc</summary>
-          <form action={addNode} className="grid gap-3 border-t border-[var(--line)] py-4">
-            <input type="hidden" name="work_id" value={story.id} />
-            <input type="hidden" name="kind" value="arc" />
-            <label className="grid gap-2">
-              <span className="text-sm">Arc name</span>
-              <input className="input" name="title" placeholder="Volume 2: The Long Night" required />
-            </label>
-            <button className="btn-ghost btn" type="submit">Add arc</button>
-          </form>
-        </details>
         )}
       </aside>
 
@@ -239,11 +336,13 @@ export default async function StudioStoryPage({
                   </>
                 ) : null}
                 {oneshot ? null : (
-                <form action={deleteNode}>
-                  <input type="hidden" name="work_id" value={story.id} />
-                  <input type="hidden" name="node_id" value={active.node.id} />
-                  <button className="pill" type="submit"><Trash2 size={15} aria-hidden="true" /> Delete {info.episode.toLowerCase()}</button>
-                </form>
+                <ConfirmDelete
+                  action={deleteNode}
+                  fields={{ work_id: story.id, node_id: active.node.id }}
+                  confirmText={`Delete ${info.episode.toLowerCase()} “${active.node.title}”? This removes that ${info.episode.toLowerCase()} only.`}
+                  label={`Delete ${info.episode.toLowerCase()}`}
+                  itemName={active.node.title}
+                />
                 )}
               </div>
             </div>

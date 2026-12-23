@@ -2,6 +2,17 @@
 
 All notable PCN Hub changes are recorded here. Newest entries go at the top.
 
+## 2026-12-23
+
+Series arcs and author story controls.
+
+- Series studio now has a visible Arcs suite. Authors can add an arc at the end, insert an arc above a chapter, rename an arc, move a whole arc with its chapters, and delete an arc heading without deleting the chapters inside it.
+- Authors can add a chapter under a chosen arc, rearrange chapters within or across arcs, and still rename chapters in the editor. Chapter delete now asks for confirmation.
+- Public series contents and the chapter reader show arc headings when that arc has published chapters. Arc URLs stay unpublished as reader pages, and `/stories` chapter counts ignore arc rows.
+- One-shots still have no arcs. Locked series still hide contents until unlock.
+- Arc headings wrap long names, studio move buttons are easier to tap, and the series hero no longer overflows sideways on desktop.
+- Handoff notes for this arc work live in `context/story-arcs/`. Ratings, follows, and favorites were planned there and are not changed in this commit.
+
 ## 2026-12-22
 
 Studio publishing and cleanup.

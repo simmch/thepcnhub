@@ -19,7 +19,8 @@ import {
 import { syncAwardActivityFromDiscord } from "@/lib/discord-activity";
 import { loadAllGuildMembers, syncGuildMembersFromDiscord, syncGuildMembersFromHub } from "@/lib/discord-members";
 import { siteOrigin } from "@/lib/site-origin";
-import { formatInfo, isStoryFormat } from "@/lib/story-formats";
+import { formatInfo, groupByArc, insertIndexForArcEnd, isArcNode, isStoryFormat, moveArcBlock, sortNodes } from "@/lib/story-formats";
+import type { WorkNode } from "@/lib/types";
 import { findSpellingIssues } from "@/lib/spellcheck";
 import type { SpellingIssue } from "@/lib/spellcheck-words";
 
@@ -295,26 +296,109 @@ export async function setEpisodePages(input: { workId: number; nodeId: number; p
   return { savedAt: new Date().toISOString() };
 }
 
+async function loadOwnedNodes(workId: number) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("work_nodes").select("*").eq("work_id", workId).order("sort_order");
+  if (error) throw error;
+  return sortNodes((data ?? []) as WorkNode[]);
+}
+
+async function writeSortOrder(workId: number, nodes: { id: number; sort_order: number }[]) {
+  const supabase = await createClient();
+  for (const [position, node] of nodes.entries()) {
+    const next = position + 1;
+    if (node.sort_order === next) continue;
+    const { error } = await supabase.from("work_nodes").update({ sort_order: next }).eq("id", node.id).eq("work_id", workId);
+    if (error) throw error;
+  }
+}
+
+async function syncArcPublication(workId: number) {
+  const nodes = await loadOwnedNodes(workId);
+  const supabase = await createClient();
+  for (const group of groupByArc(nodes)) {
+    if (!group.arc) continue;
+    const shouldPublish = group.episodes.some((entry) => entry.node.status === "published");
+    const nextStatus = shouldPublish ? "published" : "draft";
+    if (group.arc.status === nextStatus) continue;
+    const { error } = await supabase.from("work_nodes").update({
+      status: nextStatus,
+      published_at: shouldPublish ? (group.arc.published_at ?? new Date().toISOString()) : group.arc.published_at,
+      updated_at: new Date().toISOString(),
+    }).eq("id", group.arc.id).eq("work_id", workId).eq("kind", "arc");
+    if (error) throw error;
+  }
+}
+
+function revalidateStoryPaths(workId: number, slug?: string | null) {
+  revalidatePath(`/studio/stories/${workId}`);
+  revalidatePath("/stories");
+  revalidatePath("/");
+  if (slug) {
+    revalidatePath(`/stories/${slug}`);
+    revalidatePath("/stories/[slug]/[nodeId]", "page");
+  }
+}
+
+async function requireOwnedSeries(workId: number, profile: { id: string; is_admin: boolean }) {
+  const work = await requireOwnedWork(workId, profile);
+  if (work.structure === "oneshot") throw new Error("A one-shot stays a single piece.");
+  return work;
+}
+
+async function insertNodeAt(workId: number, kind: string, title: string, summary: string | null, index: number) {
+  const supabase = await createClient();
+  const nodes = await loadOwnedNodes(workId);
+  const nextOrder = Math.max(0, ...nodes.map((node) => node.sort_order)) + 1;
+  const { data, error } = await supabase.from("work_nodes").insert({
+    work_id: workId,
+    kind,
+    title,
+    summary,
+    sort_order: nextOrder,
+  }).select("id").single();
+  if (error || !data) throw error ?? new Error("Could not add that entry.");
+  const ordered = [...nodes];
+  const insertAt = Math.max(0, Math.min(index, ordered.length));
+  ordered.splice(insertAt, 0, { id: data.id, sort_order: nextOrder } as WorkNode);
+  await writeSortOrder(workId, ordered);
+  return data.id as number;
+}
+
 export async function moveNode(formData: FormData) {
   const profile = await getCurrentProfile();
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
   const nodeId = Number(formData.get("node_id"));
   const direction = String(formData.get("direction")) === "up" ? -1 : 1;
-  const supabase = await createClient();
-  const { data } = await supabase.from("work_nodes").select("id, sort_order").eq("work_id", workId).order("sort_order");
-  const rows = data ?? [];
+  const owned = await requireOwnedSeries(workId, profile);
+  const rows = await loadOwnedNodes(workId);
   const index = rows.findIndex((row) => row.id === nodeId);
+  if (index < 0 || isArcNode(rows[index])) return;
   const swap = rows[index + direction];
-  if (index < 0 || !swap) return;
+  if (!swap) return;
   const ordered = [...rows];
   [ordered[index], ordered[index + direction]] = [ordered[index + direction], ordered[index]];
-  for (const [position, row] of ordered.entries()) {
-    if (row.sort_order !== position + 1) {
-      await supabase.from("work_nodes").update({ sort_order: position + 1 }).eq("id", row.id).eq("work_id", workId);
-    }
-  }
-  revalidatePath(`/studio/stories/${workId}`);
+  await writeSortOrder(workId, ordered);
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
+}
+
+export async function moveArc(formData: FormData) {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  const workId = Number(formData.get("work_id"));
+  const nodeId = Number(formData.get("node_id"));
+  const direction = String(formData.get("direction")) === "up" ? -1 : 1;
+  const owned = await requireOwnedSeries(workId, profile);
+  const rows = await loadOwnedNodes(workId);
+  const arc = rows.find((row) => row.id === nodeId);
+  if (!arc || !isArcNode(arc)) throw new Error("That arc could not be found.");
+  const ordered = moveArcBlock(rows, nodeId, direction);
+  if (!ordered) return;
+  await writeSortOrder(workId, ordered);
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
 }
 
 export async function deleteNode(formData: FormData) {
@@ -322,10 +406,32 @@ export async function deleteNode(formData: FormData) {
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
   const nodeId = Number(formData.get("node_id"));
+  const owned = await requireOwnedWork(workId, profile);
   const supabase = await createClient();
+  const { data: node } = await supabase.from("work_nodes").select("id, kind").eq("id", nodeId).eq("work_id", workId).maybeSingle();
+  if (!node) throw new Error("That entry could not be found.");
+  if (isArcNode(node)) throw new Error("Delete an arc with the arc control. Chapters stay.");
   await supabase.from("drafts").delete().eq("node_id", nodeId).eq("author_id", profile.id);
-  await supabase.from("work_nodes").delete().eq("id", nodeId).eq("work_id", workId);
-  revalidatePath(`/studio/stories/${workId}`);
+  const { error } = await supabase.from("work_nodes").delete().eq("id", nodeId).eq("work_id", workId);
+  if (error) throw error;
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
+  redirect(`/studio/stories/${workId}`);
+}
+
+export async function deleteArc(formData: FormData) {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  const workId = Number(formData.get("work_id"));
+  const nodeId = Number(formData.get("node_id"));
+  const owned = await requireOwnedSeries(workId, profile);
+  const supabase = await createClient();
+  const { data: node } = await supabase.from("work_nodes").select("id, kind").eq("id", nodeId).eq("work_id", workId).maybeSingle();
+  if (!node || !isArcNode(node)) throw new Error("That arc could not be found.");
+  const { error } = await supabase.from("work_nodes").delete().eq("id", nodeId).eq("work_id", workId).eq("kind", "arc");
+  if (error) throw error;
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
   redirect(`/studio/stories/${workId}`);
 }
 
@@ -334,15 +440,46 @@ export async function updateNodeDetails(formData: FormData) {
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
   const nodeId = Number(formData.get("node_id"));
+  const owned = await requireOwnedWork(workId, profile);
+  const supabase = await createClient();
+  const { data: node } = await supabase.from("work_nodes").select("id, kind, title").eq("id", nodeId).eq("work_id", workId).maybeSingle();
+  if (!node) throw new Error("That entry could not be found.");
   const patch: Record<string, unknown> = {
     summary: String(formData.get("summary") ?? "").trim() || null,
     updated_at: new Date().toISOString(),
   };
   const title = formData.get("title");
-  if (title !== null) patch.title = String(title).trim() || "Untitled";
+  if (title !== null) {
+    const nextTitle = String(title).trim();
+    if (isArcNode(node)) {
+      if (!nextTitle) redirect(`/studio/stories/${workId}?error=arc-title`);
+      patch.title = nextTitle;
+    } else {
+      patch.title = nextTitle || "Untitled";
+    }
+  }
+  const { error } = await supabase.from("work_nodes").update(patch).eq("id", nodeId).eq("work_id", workId);
+  if (error) throw error;
+  revalidateStoryPaths(workId, owned.slug);
+}
+
+export async function renameArc(formData: FormData) {
+  const profile = await getCurrentProfile();
+  if (!profile?.is_author) throw new Error("Author access required.");
+  const workId = Number(formData.get("work_id"));
+  const nodeId = Number(formData.get("node_id"));
+  const title = String(formData.get("title") ?? "").trim();
+  const owned = await requireOwnedSeries(workId, profile);
+  if (!title) redirect(`/studio/stories/${workId}?error=arc-title`);
   const supabase = await createClient();
-  await supabase.from("work_nodes").update(patch).eq("id", nodeId).eq("work_id", workId);
-  revalidatePath(`/studio/stories/${workId}`);
+  const { data: node } = await supabase.from("work_nodes").select("id, kind").eq("id", nodeId).eq("work_id", workId).maybeSingle();
+  if (!node || !isArcNode(node)) throw new Error("That arc could not be found.");
+  const { error } = await supabase.from("work_nodes").update({
+    title,
+    updated_at: new Date().toISOString(),
+  }).eq("id", nodeId).eq("work_id", workId).eq("kind", "arc");
+  if (error) throw error;
+  revalidateStoryPaths(workId, owned.slug);
 }
 
 export async function unpublishNode(formData: FormData) {
@@ -353,14 +490,12 @@ export async function unpublishNode(formData: FormData) {
   const owned = await requireOwnedWork(workId, profile);
   const supabase = await createClient();
   await supabase.from("work_nodes").update({ status: "draft" }).eq("id", nodeId).eq("work_id", workId);
-  const { count } = await supabase.from("work_nodes").select("id", { count: "exact", head: true }).eq("work_id", workId).eq("status", "published");
+  const { count } = await supabase.from("work_nodes").select("id", { count: "exact", head: true }).eq("work_id", workId).eq("status", "published").neq("kind", "arc");
   if (!count) {
     await supabase.from("works").update({ status: "draft" }).eq("id", workId);
   }
-  revalidatePath(`/studio/stories/${workId}`);
-  revalidatePath("/stories");
-  revalidatePath("/");
-  if (owned.slug) revalidatePath(`/stories/${owned.slug}`);
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
 }
 
 export async function saveDraft(input: {
@@ -372,6 +507,7 @@ export async function saveDraft(input: {
 }) {
   const profile = await getCurrentProfile();
   if (!profile?.is_author) throw new Error("Author access required.");
+  const owned = await requireOwnedWork(input.workId, profile);
   const supabase = await createClient();
   const draft = await supabase.from("drafts").upsert({
     author_id: profile.id,
@@ -390,6 +526,7 @@ export async function saveDraft(input: {
     updated_at: new Date().toISOString(),
   }).eq("id", input.nodeId).select("id").single();
   if (node.error) throw node.error;
+  revalidateStoryPaths(input.workId, owned.slug);
   return { savedAt: new Date().toISOString() };
 }
 
@@ -397,33 +534,34 @@ export async function addNode(formData: FormData) {
   const profile = await getCurrentProfile();
   if (!profile?.is_author) throw new Error("Author access required.");
   const workId = Number(formData.get("work_id"));
-  const supabase = await createClient();
-  const { data: work } = await supabase.from("works").select("structure").eq("id", workId).maybeSingle();
-  if (work?.structure === "oneshot") throw new Error("A one-shot stays a single piece.");
-  const { data: last } = await supabase
-    .from("work_nodes")
-    .select("sort_order")
-    .eq("work_id", workId)
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const owned = await requireOwnedSeries(workId, profile);
   const kind = String(formData.get("kind") ?? "chapter").trim().toLowerCase() || "chapter";
-  const fallbackTitle = kind === "arc" ? "New arc" : "Untitled";
-  const { data, error } = await supabase.from("work_nodes").insert({
-    work_id: workId,
-    kind,
-    title: String(formData.get("title") ?? "").trim() || fallbackTitle,
-    summary: String(formData.get("summary") ?? "").trim() || null,
-    sort_order: (last?.sort_order ?? 0) + 1,
-  }).select("id").single();
-  if (error) throw error;
-  revalidatePath(`/studio/stories/${workId}`);
-  if (data) redirect(`/studio/stories/${workId}${kind === "arc" ? "" : `?node=${data.id}`}`);
+  const rawTitle = String(formData.get("title") ?? "").trim();
+  if (kind === "arc" && !rawTitle) redirect(`/studio/stories/${workId}?error=arc-title`);
+  const title = rawTitle || (kind === "arc" ? "New arc" : "Untitled");
+  const summary = String(formData.get("summary") ?? "").trim() || null;
+  const nodes = await loadOwnedNodes(workId);
+  const beforeId = Number(formData.get("before_id"));
+  const arcId = Number(formData.get("arc_id"));
+  let index = nodes.length;
+  if (Number.isFinite(beforeId) && beforeId > 0) {
+    const beforeIndex = nodes.findIndex((node) => node.id === beforeId);
+    if (beforeIndex < 0) throw new Error("That place in the series could not be found.");
+    index = beforeIndex;
+  } else if (kind !== "arc" && Number.isFinite(arcId) && arcId > 0) {
+    const arcEnd = insertIndexForArcEnd(nodes, arcId);
+    if (arcEnd < 0) throw new Error("That arc could not be found.");
+    index = arcEnd;
+  }
+  const id = await insertNodeAt(workId, kind, title, summary, index);
+  await syncArcPublication(workId);
+  revalidateStoryPaths(workId, owned.slug);
+  redirect(`/studio/stories/${workId}${kind === "arc" ? "" : `?node=${id}`}`);
 }
 
 async function requireOwnedWork(workId: number, profile: { id: string; is_admin: boolean }) {
   const supabase = await createClient();
-  const { data: work } = await supabase.from("works").select("id, author_id, slug, cover_path").eq("id", workId).maybeSingle();
+  const { data: work } = await supabase.from("works").select("id, author_id, slug, cover_path, structure").eq("id", workId).maybeSingle();
   if (!work || (work.author_id !== profile.id && !profile.is_admin)) throw new Error("You can only change your own stories.");
   return work;
 }
@@ -503,11 +641,14 @@ export async function publishNode(formData: FormData) {
   const workId = Number(formData.get("work_id"));
   await requireOwnedWork(workId, profile);
   const supabase = await createClient();
+  const { data: target } = await supabase.from("work_nodes").select("id, kind").eq("id", nodeId).eq("work_id", workId).maybeSingle();
+  if (!target || isArcNode(target)) throw new Error("Publish a chapter, issue, episode, or part. Arcs are headings.");
   const section = await supabase.from("work_nodes").update({
     status: "published",
     published_at: new Date().toISOString(),
   }).eq("id", nodeId).eq("work_id",workId).select("id").single();
   if(section.error) throw section.error;
+  await syncArcPublication(workId);
   const work = await supabase.from("works").update({
     status: "published",
     published_at: new Date().toISOString(),
@@ -517,13 +658,8 @@ export async function publishNode(formData: FormData) {
   if (formData.get("delete_draft") === "on") {
     await supabase.from("drafts").delete().eq("node_id", nodeId).eq("author_id", profile.id);
   }
-  revalidatePath(`/studio/stories/${workId}`);
-  revalidatePath("/stories");
-  revalidatePath("/");
-  if (work.data?.slug) {
-    revalidatePath(`/stories/${work.data.slug}`);
-    revalidatePath(`/stories/${work.data.slug}/${nodeId}`);
-  }
+  revalidateStoryPaths(workId, work.data?.slug);
+  if (work.data?.slug) revalidatePath(`/stories/${work.data.slug}/${nodeId}`);
   redirect(`/studio/stories/${workId}?node=${nodeId}&published=1`);
 }
 

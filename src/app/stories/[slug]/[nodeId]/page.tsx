@@ -7,17 +7,24 @@ import { PageStrip, ReaderSettings, ReadingProgress, RevealProse } from "@/compo
 import { UserIdentity } from "@/components/user-avatar";
 import { signedMediaUrl, signedMediaUrls } from "@/lib/media";
 import { getCurrentProfile, isUnlocked } from "@/lib/session";
-import { episodeList, formatInfo, groupByArc, isOneshot, readingMinutes } from "@/lib/story-formats";
+import { episodeList, formatInfo, groupByArc, isArcNode, isOneshot, readingMinutes } from "@/lib/story-formats";
+import { loadPublicReaderNodes } from "@/lib/public-story-nodes";
 import { createClient } from "@/lib/supabase/server";
-import type { CommentRow, Work, WorkNode } from "@/lib/types";
+import type { CommentRow, Work } from "@/lib/types";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string; nodeId: string }> }) {
   const { slug, nodeId } = await params;
   const supabase = await createClient();
   const { data: work } = await supabase.from("works").select("id, title").eq("slug", slug).maybeSingle();
   if (!work) return {};
-  const { data: node } = await supabase.from("work_nodes").select("title").eq("id", Number(nodeId)).eq("work_id", work.id).maybeSingle();
-  return { title: node ? `${node.title} · ${work.title}` : work.title };
+  const { data: node } = await supabase
+    .from("work_nodes")
+    .select("title, kind, status")
+    .eq("id", Number(nodeId))
+    .eq("work_id", work.id)
+    .maybeSingle();
+  if (!node || isArcNode(node) || node.status !== "published") return { title: work.title };
+  return { title: `${node.title} · ${work.title}` };
 }
 
 export default async function EpisodePage({
@@ -34,13 +41,7 @@ export default async function EpisodePage({
   const locked = story.visibility === "password" && story.author_id !== profile?.id && !(await isUnlocked("work", story.id));
   if (locked) notFound();
 
-  const { data: rows } = await supabase
-    .from("work_nodes")
-    .select("*")
-    .eq("work_id", story.id)
-    .eq("status", "published")
-    .order("sort_order");
-  const published = (rows ?? []) as WorkNode[];
+  const published = await loadPublicReaderNodes(supabase, story.id);
   const episodes = episodeList(published);
   const index = episodes.findIndex((entry) => entry.node.id === Number(nodeId));
   if (index < 0) notFound();
